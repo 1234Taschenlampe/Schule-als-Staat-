@@ -109,3 +109,42 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1 pg@8.23.1
           node --test --test-name-pattern "two PostgreSQL connections" tests/issue-59-db.mjs
+
+  local-auth-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: issue59_fixture
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: issue59_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U issue59_fixture -d issue59_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify the pinned Supabase Auth bundle
+        run: |
+          set -eu
+          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/supabase-auth.tar.xz" https://github.com/supabase/auth/releases/download/v2.199.0/auth-v2.199.0-amd64.tar.xz
+          echo "056ed85d91c2077746fbf639e19ffdd557460c561139dada217f9560606d6852  $RUNNER_TEMP/supabase-auth.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/issue59-auth"
+          tar -xJf "$RUNNER_TEMP/supabase-auth.tar.xz" -C "$RUNNER_TEMP/issue59-auth" auth migrations/
+      - name: Verify short login, session and quota with disposable local services
+        env:
+          ISSUE59_LOCAL_POSTGRES: "1"
+          ISSUE59_LOCAL_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          npm install --no-save --ignore-scripts pg@8.23.1
+          ISSUE59_AUTH_BIN="$RUNNER_TEMP/issue59-auth/auth" node --experimental-strip-types --test tests/issue-59-auth-integration.mjs
