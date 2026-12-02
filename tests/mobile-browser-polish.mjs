@@ -237,10 +237,27 @@ test("operator dock fills the available width with five visible, evenly sized ta
 
 test("Roth Vegas card preserves the existing QR payload and fits phone and desktop layouts",async()=>{
  const code="SAS-DEMO-00000000";
- const sdk=mockSdk.replace(
-   'data:[],error:null}).then',
-   'data:table==="student_cards"?[{design:"classic",class_label:"J1"}]:[],error:null}).then'
- ).replace('beispiel@example.test','0000000000@accounts.schule-als-staat.invalid')
+ const sdk=mockSdk
+  .replace('function query(table){','let cardDesign;function query(table){let columns,owner,operation,payload;')
+  .replace('select(){return q},eq(){return q}',`select(value){columns=value;return q},eq(column,value){if(column==="user_id")owner=value;return q},
+   update(value){operation="update";payload=value;return q},insert(value){operation="insert";payload=value;return q}`)
+  .replace('role:"member"','role:window.__cardTestRole')
+  .replace('then(resolve,reject){return',`then(resolve,reject){
+   if(table==="student_cards"){
+    if(operation){
+      if((operation==="update"&&(!cardDesign||owner!==identity.id||"display_name" in payload||"class_label" in payload))
+        ||(operation==="insert"&&(cardDesign||payload.user_id!==identity.id||payload.display_name!=="SAS-123456"||"class_label" in payload)))
+       return Promise.resolve({error:{message:"Invalid card write"}}).then(resolve,reject);
+      cardDesign=payload.design;
+      return Promise.resolve({data:null,error:null}).then(resolve,reject);
+    }
+    if(columns!=="design"||owner!==identity.id)
+     return Promise.resolve({error:{code:"42501",message:"permission denied for table student_cards"}}).then(resolve,reject);
+    if(cardDesign===undefined&&window.__cardTestRole==="admin")cardDesign="classic";
+    return Promise.resolve({data:cardDesign?[{design:cardDesign}]:[],error:null}).then(resolve,reject);
+   }
+   return`)
+  .replace('beispiel@example.test','0000000000@accounts.schule-als-staat.invalid')
   .replace('jobs:[]}:[],error:null','jobs:[]}:name==="my_short_login_id"?"SAS-123456":name==="my_student_card_code"?'+JSON.stringify(code)+':[],error:null');
  // The browser test needs only the generator boundary; screenshots may use the real library.
  const qr=process.env.ROTVEGAS_CARD_SNAPSHOT
@@ -253,7 +270,7 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
    const page=await context.newPage();
    const errors=[];
    page.on("pageerror",error=>errors.push(String(error)));
-   await page.addInitScript(()=>{window.__mockLoggedIn=true;});
+   await page.addInitScript(role=>{window.__mockLoggedIn=true;window.__cardTestRole=role;},width===390||width===1280?"admin":"member");
    await page.route("https://cdn.jsdelivr.net/**",route=>{
     const url=route.request().url();
     return route.fulfill({status:200,contentType:"application/javascript",body:url.includes("supabase.min.js")?sdk:url.includes("qrcodejs")?qr:""});
@@ -264,8 +281,12 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
    await card.locator("canvas").waitFor({state:"attached"});
    assert.match(await page.title(),/Schülerausweis · Roth Vegas/);
    assert.equal(await page.evaluate(()=>window.__cardPayload),code);
-   assert.match(await card.innerText(),/Roth Vegas[\s\S]*SAS-123456[\s\S]*Klasse J1[\s\S]*12.–16.07.2027/);
-   assert.ok(await page.locator('input[name="display_name"]').evaluate(input=>input.readOnly));
+   assert.match(await card.innerText(),/Roth Vegas[\s\S]*SAS-123456[\s\S]*12.–16.07.2027/);
+   assert.equal(await page.locator('input[name="display_name"],input[name="class_label"]').count(),0);
+   await page.locator('select[name="design"]').selectOption("blue");
+   await page.getByRole("button",{name:"Design speichern"}).click();
+   await page.locator(".rot-id.sas-id-blue canvas").waitFor({state:"attached"});
+   await page.getByRole("status").filter({hasText:"Änderung erfolgreich gespeichert."}).waitFor();
    const metrics=await card.evaluate(el=>{
     const bounds=el.getBoundingClientRect();
     const ident=el.querySelector(".rot-id-identity").getBoundingClientRect();
