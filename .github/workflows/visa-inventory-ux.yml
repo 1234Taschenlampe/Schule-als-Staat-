@@ -6,6 +6,8 @@ on:
       - shop-management.js
       - mobile-ui.css
       - tests/shop-inventory-browser.mjs
+      - tests/issue-59-sale-browser.mjs
+      - staging/issue-59/client/**
       - tests/visa-turnstile-inventory-ui.mjs
       - supabase/functions/visa-request/index.ts
       - supabase/migrations/20261027_visa_turnstile_vault_access.sql
@@ -27,4 +29,4 @@ jobs:
       - run: |
           npm install --no-save --ignore-scripts playwright@1.56.1
           npx playwright install --with-deps chromium
-      - run: node --test tests/shop-inventory-browser.mjs
+      - run: node --test tests/shop-inventory-browser.mjs tests/issue-59-sale-browser.mjs
