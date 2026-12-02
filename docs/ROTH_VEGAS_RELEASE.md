@@ -1,0 +1,39 @@
+# Roth Vegas: Stand und Freigabe
+
+Der offizielle Name ist **Roth Vegas**. „Schule als Staat“ bezeichnet das Schulprojekt; technische IDs, URLs, Konten und Tabellen werden nicht umbenannt.
+
+## Geprüfte Ausgangslage
+
+- Offiziell: https://schule-als-staat.schule-als-staat-jfe.workers.dev/
+- Beobachteter Worker vor dieser Etappe: SHA-256 `734d75a9ad1e4628fea271a103591805377701470fbdb96a02bc3fa50309236b`.
+- Ausgangsbasis für Änderungen: GitHub-Entwurf [#65](https://github.com/1234Taschenlampe/Schule-als-Staat-/pull/65), Commit `0819a6034b92c90de098f1efc60b9b15d7ae61ab`. `main` begann auf `393ad3ac79932b8acbaa8c16d994df42f151b2f4`.
+- Der laufende Worker enthält drei ViSA-Vorort-Dateien, die in diesem Git-Ausgangsstand fehlen. Außerdem unterscheiden sich Live- und Git-Fassungen mehrerer Module (Rollen, Anwesenheit, Guthabenausgabe, Zusatzfunktionen und physischer Kartenshop). Kein Komplettaustausch und keine automatische Übernahme abweichender Dateien. Für diese Prüffassung wurden die acht bereits veröffentlichten Dateien bytegenau zurückgeführt. Der Voll-Build und die getrennte Asset-Auslieferung sind dennoch nicht dasselbe: die Live-Worker-Laufzeit bleibt unangetastet.
+- Historische Screens und Rechtstexte sind keine Quelle für den aktuellen Produktzustand. Die Projektflagge bleibt das bereitgestellte grün-weiße Original.
+
+## Rollen und Aufgabengrenzen
+
+| Konto/Funktion | Portalzugriff | Serverseitige Grenze / offene Abnahme |
+|---|---|---|
+| Bürger im Vorschauzustand | Eigener Ausweis, Design, Profil; keine vorzeitige Freischaltung von Guthaben, Abstimmen oder Kaufen | Eigene Datensätze, eingeschränkte Spalten, bestehende Datenbank-Vorschau-Sperren; keine Umgehung durch die Oberfläche |
+| Bürger mit zugewiesener Funktion | Nur vorhandene Funktionen entsprechend der konkreten Zuteilung | Zuordnungen serverseitig nachweisen; eine Berufsbezeichnung allein ist keine neue Berechtigung |
+| Kassenpersonal | Bestehende Kasse, eigene Anfragen und vorgesehene Bürgerfunktionen | Serversperren, Rollen/RPCs, Status und Ablauf; keine neue Berechtigung |
+| Händler/Operator | Bestehende Geschäftsfunktionen, zugelassene Rollenverwaltung/Anwesenheit | Zuweisung und Scope je Geschäft prüfen; keine fremden Kassen durch Navigation freigeben |
+| Administration | Getrennte Verwaltungsübersicht: Konten, Rollen, Geschäftsbetrieb, Abstimmungen, Anwesenheit, Finanzen und bestehende Systemansichten | Eigene Bürgerwege werden nicht gerendert; dedizierte Sperre für Admin-Ausstellung separat als Migration zu verifizieren. Unterstützte Prüf- und Verwaltungswege bleiben getrennt. |
+| Polizei/Parlament | Keine pauschale Freigabe aus der Rollenbezeichnung | Funktion und konkrete RPC getrennt bestätigen; keine erweiterten Rechte ohne fachliche Prüfung |
+| Gäste/ViSA | Öffentliches ViSA bleibt im Portal pausiert; bestehenden separaten Vor-Ort-Kanal nicht verändern | Bestehende Pfade separat abnehmen; Stripe-Code ausschließlich isoliert testen |
+| Testkonten | Dieselben Rechte wie die jeweilige Testrolle, nur in der Testumgebung | Keine kopierten Schülerdaten, keine produktiven Testbuchungen oder Konten |
+
+Die Spalte „Portalzugriff“ ist keine umfassend bestätigte Datenbank-ACL. Die Metadatenprüfung und noch nicht abgenommene RPC-Befunde liegen in [Sicherheitsprüfung](ROTH_VEGAS_SECURITY_VERIFICATION.md).
+
+## Prüfungen und Stopps vor Rollout
+
+- [OWASP ASVS 5.0](https://asvs.owasp.org/), [OWASP Top 10:2025](https://owasp.org/projects/top-ten/) und [OWASP API Security Top 10](https://owasp.org/API-Security/) sind Prüfmaßstäbe, keine hier behauptete Zertifizierung. [WCAG 2.2](https://www.w3.org/TR/WCAG22/) ist das Barrierefreiheitsziel; automatische Browserprüfungen ersetzen keine manuelle Prüfung.
+- Gestaltungsentscheidungen: Ausweis zuerst als Karte, Verwaltungswege als flache Listen, Zahlung mit separater Prüfansicht. Eigene Flagge, Farben und Bezeichnungen; keine fremden Marken übernommen.
+- Browser-/DB-Tests nur mit synthetischen Konten und Transaktionen. `node scripts/build-worker.mjs && node scripts/smoke-worker-local.mjs`: 3.000 normale öffentliche Abrufe über Loopback, 24 parallele Clients, kein Netzwerkzugriff aus dem Worker, keine DB oder Live-Last. Das misst keine Produktionskapazität für 991 Konten. Realistischer Anmelde-, Abstimmungs- und Zahlungstest bleibt an ein isoliertes Backend mit realistischen Limits gebunden.
+- [NFC](NFC_PAYMENT.md): Pilot in der Portalintegration standardmäßig ausgeschaltet; echte Geräte und ein beschreibbarer NDEF-Tag fehlen. Interne Auszahlung setzt weiter Serverzustand und Bestätigung voraus.
+- [Stripe](VISA_STRIPE_SANDBOX.md): isolierter Testentwurf; keine Freigabe von Apple Pay, Google Pay, Alipay, Terminal oder Tap to Pay in Produktion.
+- Die Testumgebung muss vor einem produktiven ACL-/Finanzwechsel mit Schema, synthetischen Rollen und einem geprüften Backup/Wiederherstellungsweg bereitstehen. Nicht neu anlegen, wenn dadurch Kosten entstehen. Keine realen 991 Konten als Testbestand verwenden.
+
+## Sichere Auslieferung
+
+`scripts/deploy-worker-safe.mjs` benötigt die erwartete SHA des laufenden Workers, eine ausdrückliche Liste der freigegebenen Pfade und einen neuen privaten Backup-Dateipfad. Es erhält Extrapfade und Laufzeit unverändert, vergleicht den Stand vor dem Schreiben nochmals und verifiziert den kompletten Worker per Read-back. Die API hat dafür keine in diesem Ablauf verwendete atomare Compare-and-swap-Sperre: nur ein Release gleichzeitig. Basisabweichung heißt stoppen, nicht erzwingen. Sicherung nicht in den öffentlichen Git-Verlauf oder ein Artefakt laden.

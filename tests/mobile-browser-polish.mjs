@@ -253,7 +253,7 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
     }
     if(columns!=="design"||owner!==identity.id)
      return Promise.resolve({error:{code:"42501",message:"permission denied for table student_cards"}}).then(resolve,reject);
-    if(cardDesign===undefined&&window.__cardTestRole==="admin")cardDesign="classic";
+    if(cardDesign===undefined&&window.__cardExisting)cardDesign="classic";
     return Promise.resolve({data:cardDesign?[{design:cardDesign}]:[],error:null}).then(resolve,reject);
    }
    return`)
@@ -270,7 +270,7 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
    const page=await context.newPage();
    const errors=[];
    page.on("pageerror",error=>errors.push(String(error)));
-   await page.addInitScript(role=>{window.__mockLoggedIn=true;window.__cardTestRole=role;},width===390||width===1280?"admin":"member");
+   await page.addInitScript(existing=>{window.__mockLoggedIn=true;window.__cardTestRole="member";window.__cardExisting=existing;},width===390||width===1280);
    await page.route("https://cdn.jsdelivr.net/**",route=>{
     const url=route.request().url();
     return route.fulfill({status:200,contentType:"application/javascript",body:url.includes("supabase.min.js")?sdk:url.includes("qrcodejs")?qr:""});
@@ -352,6 +352,75 @@ test("the original green and white flag is visible at sign-in and on Start",asyn
     }
     await context.close();
    }
+  }
+ });
+});
+
+test("admin navigation keeps staff tools but not a personal citizen card",async()=>{
+ const sdk=mockSdk.replace('role:"member"','role:"admin"');
+ await withBrowser(async(browser,origin)=>{
+  for(const width of [320,390,1280]){
+   const context=await browser.newContext({viewport:{width,height:900},isMobile:width<781,hasTouch:width<781});
+   const page=await context.newPage();
+   await page.addInitScript(()=>{window.__mockLoggedIn=true;});
+   await page.route("https://cdn.jsdelivr.net/**",route=>route.fulfill({
+    status:200,contentType:"application/javascript",body:route.request().url().includes("supabase.min.js")?sdk:""
+   }));
+   await page.goto(origin);
+   await page.getByRole("heading",{name:"Verwaltungsübersicht"}).waitFor();
+   assert.equal(await page.locator('[data-nav="idcard"],[data-nav="gallery"],[data-nav="cardshop"]').count(),0);
+   assert.ok(await page.locator('.admin-overview [data-nav="attendance"]').isVisible());
+   if(width<781){
+    assert.equal(await page.locator(".bottom-nav [data-nav]").count(),5);
+    assert.ok(await page.locator('.bottom-nav [data-nav="admin"]').isVisible());
+   }
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth),0);
+   if(width===390&&process.env.ROTH_ADMIN_PREVIEW)await page.screenshot({path:process.env.ROTH_ADMIN_PREVIEW,scale:"css"});
+   await context.close();
+  }
+ });
+});
+
+test("NFC pilot is off by default, never submits a payment when reading a tag",async()=>{
+ const requestId="72a34a2a-33bc-473a-8322-c827401f51e1";
+ const sdk=mockSdk.replace('role:"member"','role:"cashier"').replace(
+  'rpc:async(name)=>({data:name==="my_school_roles"?{operator:false,jobs:[]}:[],error:null})',
+  `rpc:async(name,params)=>{
+    window.calls=(window.calls||[]).concat(name);
+    if(name==="lookup_payment_request")return {data:{id:params.p_request_id,amount_cents:500,note:"Testbestellung",cashier_name:"SAS-123456"},error:null};
+    return {data:name==="my_school_roles"?{operator:false,jobs:[]}:[],error:null};
+  }`
+ );
+ await withBrowser(async(browser,origin)=>{
+  for(const mode of ["disabled","unsupported","pilot"]){
+   const context=await browser.newContext({viewport:{width:390,height:900},isMobile:true,hasTouch:true});
+   const page=await context.newPage();
+   await page.addInitScript(()=>{window.__mockLoggedIn=true;});
+   await page.route("https://cdn.jsdelivr.net/**",route=>route.fulfill({
+    status:200,contentType:"application/javascript",body:route.request().url().includes("supabase.min.js")?sdk:""
+   }));
+   await page.goto(origin);
+   await page.locator(".dashboard-intro h1").waitFor();
+   await page.evaluate(({mode,requestId})=>{
+    if(mode!=="disabled")document.documentElement.dataset.nfcPilot="true";
+    window.SAS_NFC={supported:()=>mode!=="unsupported",cancel(){},
+     readPaymentLink:async()=>location.origin+"/?pay="+requestId};
+   },{mode,requestId});
+   await page.locator('.bottom-nav [data-nav="pay"]').click();
+   await page.locator("#manual-form").waitFor();
+   assert.ok(await page.getByRole("button",{name:"QR-Bild wählen"}).isVisible());
+   if(mode==="pilot"){
+    await page.getByRole("button",{name:"NFC-Tag lesen"}).click();
+    await page.getByRole("heading",{name:"Zahlung prüfen"}).waitFor();
+    assert.match(await page.locator("#payment-invoice").innerText(),/SAS-123456/);
+    const calls=await page.evaluate(()=>window.calls);
+    assert.equal(calls.filter(n=>n==="lookup_payment_request").length,1);
+    assert.ok(!calls.includes("settle_payment_request"));
+   }else{
+    assert.equal(await page.getByRole("button",{name:"NFC-Tag lesen"}).count(),0);
+    if(mode==="unsupported")assert.ok(await page.getByText(/NFC ist hier nicht verfügbar/).isVisible());
+   }
+   await context.close();
   }
  });
 });

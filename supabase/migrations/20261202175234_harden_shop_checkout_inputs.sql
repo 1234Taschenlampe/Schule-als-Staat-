@@ -2,6 +2,26 @@
 -- No changes to student-preview policy, role assignments, or payment behavior.
 begin;
 
+-- Refuse to replace an unexpected deployed implementation. Compare only the
+-- normalized SQL body; the migration must not undo newer live changes.
+do $preflight$
+declare
+  v_body_hash text;
+begin
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', '', 'g'))
+    into v_body_hash
+    from pg_catalog.pg_proc p
+    where p.oid = to_regprocedure('public.shop_checkout(uuid,jsonb,text)');
+
+  if v_body_hash is null or v_body_hash not in (
+    '469f443b6a6446b170b631ea484ad013', -- existing V16 baseline
+    '9620495b1d6713f2a52b31e3eb6a89b9'  -- already hardened
+  ) then
+    raise exception 'Unexpected shop_checkout definition; review schema drift before this migration.';
+  end if;
+end
+$preflight$;
+
 create or replace function public.shop_checkout(p_shop_id uuid,p_items jsonb,p_method text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$

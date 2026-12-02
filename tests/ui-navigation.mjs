@@ -26,13 +26,14 @@ test('dashboard and portal have usable role-aware navigation without exposing pr
  for(const role of ['member','cashier','admin']){
   const x=await launch(role,'Alex <Beispiel>');
   assert.doesNotMatch(x.root.innerHTML,/Alex (?:&lt;|<)Beispiel/);
-  assert.match(x.root.innerHTML,role==='member'?/Dein Zugang ist eingerichtet/:/Übersicht/);
+  assert.match(x.root.innerHTML,role==='member'?/Dein Zugang ist eingerichtet/:role==='admin'?/Verwaltungsübersicht/:/Übersicht/);
   assert.doesNotMatch(x.root.innerHTML,/NaN|\.\/portal\/|V4 ·/);
   assert.equal(x.root.innerHTML.includes('data-nav="admin"'),role==='admin');
   assert.equal(x.root.innerHTML.includes('data-nav="register"'),role!=='member');
   await x.click('apps');
   assert.match(x.root.innerHTML,/Alle Bereiche/);
-  for(const id of ['idcard','gallery','map','rooms','shops','lost'])assert.match(x.root.innerHTML,new RegExp('data-nav="'+id+'"'));
+  for(const id of ['idcard','gallery','cardshop'])assert.equal(x.root.innerHTML.includes('data-nav="'+id+'"'),role!=='admin',id);
+  for(const id of ['map','rooms','shops','lost'])assert.match(x.root.innerHTML,new RegExp('data-nav="'+id+'"'));
   assert.equal(x.root.innerHTML.includes('data-nav="votes"'),role==='admin');
   assert.doesNotMatch(x.root.innerHTML,/data-nav="(?:visa|guestvisa)"/,'paused ViSA is not listed for any role');
   for(const id of ['bulletin','blog','events','jobs','laws','parties','courts']){
@@ -77,7 +78,6 @@ test('administrator voting policy remains in place while pupil IDs stay availabl
 });
 test('existing higher school roles retain their previously permitted modules',async()=>{
  for(const [role,roles] of [
-   ['admin',{operator:false,jobs:[]}],
    ['cashier',{operator:false,jobs:[]}],
    ['member',{operator:true,jobs:[{slug:'operator',tier:80}]}],
    ['member',{operator:false,jobs:[{slug:'journalist',tier:10}]}]
@@ -147,4 +147,17 @@ test('paused ViSA is hidden from login, administration and direct hash routes',a
  member.windowListeners.hashchange();
  assert.doesNotMatch(member.root.innerHTML,/sas-public-visa-page|guest-visa-form/);
  assert.equal(member.visaRoot.innerHTML,'');
+});
+
+test('admin workspace blocks citizen destinations without removing staff modules',async()=>{
+ const x=await launch("admin");
+ assert.match(x.root.innerHTML,/Verwaltungsübersicht/);
+ for(const id of ['idcard','gallery','cardshop','wallet','pay','history']){
+  assert.ok(!x.root.innerHTML.includes('data-nav="'+id+'"'),id);
+  await x.click(id);
+  assert.match(x.root.innerHTML,/Verwaltungsübersicht/,id);
+ }
+ for(const id of ['itsupport','roles','admin','register','admincredit','shopmanage','attendance','events','votes','overlord']){
+  assert.ok(x.root.innerHTML.includes('data-nav="'+id+'"'),id);
+ }
 });

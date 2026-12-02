@@ -106,3 +106,17 @@ body{color:var(--ink)}
 .shop-payment-result .code-panel{width:fit-content;max-width:100%;margin:12px 0;padding:8px;background:#fff}
 .shop-payment-result .code-panel img,.shop-payment-result .code-panel canvas{max-width:100%;height:auto}
 .shop-payment-result input{width:100%;margin:6px 0 10px}
+
+/* Administration: one flat list per work area, no citizen shortcuts. */
+.admin-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 36px}
+.admin-section{min-width:0}
+.admin-section h2{margin:0;padding:0 0 8px;font-size:1.04rem}
+.admin-destinations{list-style:none;padding:0;margin:0;border-top:1px solid var(--border)}
+.admin-destinations li{margin:0;border-bottom:1px solid var(--border)}
+.admin-destination{font:inherit;text-align:left;color:var(--ink);background:transparent;border:0;width:100%;min-height:48px;padding:8px 6px;display:grid;grid-template-columns:20px minmax(0,1fr) 1rem;gap:12px;align-items:center}
+.admin-destination:hover{background:var(--roth-tint)}
+.admin-destination svg{width:20px;height:20px;color:var(--roth-green)}
+.admin-destination strong,.admin-destination small{display:block;overflow-wrap:anywhere}
+.admin-destination small{color:var(--muted);margin-top:3px}
+.admin-arrow{justify-self:end;color:var(--roth-green)}
+@media(max-width:900px){.admin-overview{grid-template-columns:1fr;gap:24px}}

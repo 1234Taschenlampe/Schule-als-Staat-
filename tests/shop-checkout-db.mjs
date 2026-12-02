@@ -54,6 +54,11 @@ test('checkout migration keeps RPC signature, roles and transactional inventory 
     await db.exec(definition('shop_checkout'));
     const fn = 'public.shop_checkout(uuid,jsonb,text)';
     await db.exec(`revoke all on function ${fn} from public, anon, authenticated;`);
+    const changedDefinition = definition('shop_checkout').replace('Doppelter Artikel im Warenkorb.', 'Abweichender Bestandstest.');
+    await db.exec(changedDefinition);
+    await assert.rejects(db.exec(migration), /Unexpected shop_checkout definition/);
+    await db.exec('rollback');
+    await db.exec(definition('shop_checkout'));
     await db.exec(migration);
     const acl = actor => db.query('select has_function_privilege($1,$2,\'execute\') enabled', [actor, fn]);
     assert.equal((await acl('anon')).rows[0].enabled, false);
