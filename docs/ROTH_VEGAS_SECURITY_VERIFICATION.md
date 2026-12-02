@@ -9,6 +9,8 @@
 - Zahlungen: Die Datenbank schützt die Vorabversion gegen Wallet-Schreibzugriffe gewöhnlicher Bürger. Buchungsjournal, Abgleich und Audit-Trigger waren installiert; daraus folgt keine Ende-zu-Ende-Freigabe für Zahlungen.
 - Checkout: Die Beta-Migration prüft Eingaben vor der Buchung. Ihre neue Vorbedingung verhindert, dass sie einen unerwartet geänderten Funktionskörper überschreibt. Der am Prüftag installierte Körper entspricht der unterstützten Ausgangsversion; die Migration wurde nicht eingespielt.
 
+Die gezielte Nachprüfung von Login-Quota, Kassen-Wiederholung und CI steht in der [Abnahme zu Issue #59](ROTH_VEGAS_ISSUE_59_ACCEPTANCE.md).
+
 ## Vor Freigabe offen
 
 1. **Berechtigungen:** [Advisor zu privilegierten RPCs](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable) einzeln gegen Rolle, Besitz und Eingabe prüfen. Ein Hinweis oder fehlende RLS-Policy allein weist kein Datenleck nach. Mit synthetischen Konten in Staging die vorgesehenen Rollen, den eigenen Ausweis und die erlaubten Zahlungsschritte Ende zu Ende prüfen.
