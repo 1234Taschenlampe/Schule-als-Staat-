@@ -17,7 +17,10 @@ test("native Android APK project with secure official origin and camera selectio
  assert.match(activity,/onShowFileChooser/);
  assert.match(activity,/onPermissionRequest/);
  assert.match(activity,/RESOURCE_VIDEO_CAPTURE/);
- assert.match(activity,/request\.getOrigin\(\)\.getScheme\(\)/);
+ assert.match(activity,/isPortal\(request\.getOrigin\(\)\)/);
+ assert.match(activity,/"https"\.equalsIgnoreCase\(url\.getScheme\(\)\)/);
+ assert.match(activity,/HOST\.equalsIgnoreCase\(url\.getHost\(\)\)/);
+ assert.match(activity,/url\.getPort\(\) == 443/);
  assert.doesNotMatch(activity,/addJavascriptInterface/);
  assert.match(manifest,/android:allowBackup="false"/);
  assert.match(manifest,/android:usesCleartextTraffic="false"/);

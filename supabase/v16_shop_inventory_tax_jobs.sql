@@ -129,19 +129,22 @@ grant execute on function public.shop_save_product(uuid,text,integer,integer,uui
 create or replace function public.shop_checkout(p_shop_id uuid,p_items jsonb,p_method text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare v_item jsonb;v_pid uuid;v_qty int;v_price int;v_stock int;v_total bigint:=0;v_tax_rate int:=0;v_tax int:=0;v_id uuid;v_cash uuid;v_req uuid;v_uid uuid:=auth.uid();v_label text;
+declare v_item jsonb;v_pid uuid;v_qty int;v_price int;v_stock int;v_total bigint:=0;v_tax_rate int:=0;v_tax int:=0;v_id uuid;v_cash uuid;v_req uuid;v_uid uuid:=auth.uid();v_seen_product_ids uuid[] := array[]::uuid[];
 begin
- if not public.shop_can_manage(p_shop_id) then raise exception 'Keine Shopberechtigung.'; end if;
- if p_method not in ('cash','qr') then raise exception 'Ungültige Zahlungsart.'; end if;
- if p_items is null or jsonb_typeof(p_items)<>'array' or jsonb_array_length(p_items) not between 1 and 60 then raise exception 'Warenkorb ist ungültig.'; end if;
+ if v_uid is null or public.shop_can_manage(p_shop_id) is distinct from true then raise exception 'Keine Shopberechtigung.'; end if;
+ if p_method is null or p_method not in ('cash','qr') then raise exception 'Ungültige Zahlungsart.'; end if;
+ if jsonb_typeof(p_items) is distinct from 'array' then raise exception 'Warenkorb ist ungültig.'; end if;
+ if jsonb_array_length(p_items) not between 1 and 60 then raise exception 'Warenkorb ist ungültig.'; end if;
  -- deterministic locking for concurrent sales, even when different carts overlap
  perform pg_advisory_xact_lock(hashtextextended(p_shop_id::text,84736));
  for v_item in select value from jsonb_array_elements(p_items) loop
-  if jsonb_typeof(v_item)<>'object' or coalesce(v_item->>'product_id','') !~ '^[0-9a-fA-F-]{36}$' or coalesce(v_item->>'quantity','') !~ '^[0-9]{1,5}$' then raise exception 'Ungültiger Artikel.';end if;
+  if jsonb_typeof(v_item)<>'object' or coalesce(v_item->>'product_id','') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' or coalesce(v_item->>'quantity','') !~ '^[0-9]{1,5}$' then raise exception 'Ungültiger Artikel.';end if;
   v_pid:=(v_item->>'product_id')::uuid;v_qty:=(v_item->>'quantity')::integer;
   if v_qty<1 or v_qty>10000 then raise exception 'Ungültige Menge.';end if;
-  if exists(select 1 from jsonb_array_elements(p_items) z where z->>'product_id'=v_pid::text having count(*)>1) then raise exception 'Doppelter Artikel im Warenkorb.';end if;
-  select unit_price_cents,stock_quantity,name into v_price,v_stock,v_label from public.shop_products where id=v_pid and shop_id=p_shop_id and is_active for update;
+  -- Compare typed UUIDs so distinct textual spellings cannot represent duplicate items.
+  if v_pid = any(v_seen_product_ids) then raise exception 'Doppelter Artikel im Warenkorb.';end if;
+  v_seen_product_ids := array_append(v_seen_product_ids,v_pid);
+  select unit_price_cents,stock_quantity into v_price,v_stock from public.shop_products where id=v_pid and shop_id=p_shop_id and is_active for update;
   if not found or v_stock<v_qty then raise exception 'Artikel nicht vorhanden oder Lagerbestand zu klein.';end if;
   v_total:=v_total+v_qty::bigint*v_price::bigint;
  end loop;

@@ -39,3 +39,13 @@ Die Pipeline `.github/workflows/android-app.yml` erstellt die APK bei Änderunge
 
 ## Spätere Tap-to-Pay-Implementierung
 Ein sicheres NFC-Zahlungssystem benötigt eine serverseitig autorisierte Transaktion, Empfänger/Betrag-Bestätigung, Replay-Schutz, Widerruf, Zeitlimits, Hardware- und Gerätetests. Dieses APK führt ausdrücklich keine NFC-Zahlungen aus.
+
+## Vorschau 0.2: Rot(h) Vegas
+Der Android-Startbildschirm zeigt Ladefortschritt und einen verständlichen Fehler mit „Erneut versuchen“, statt bei fehlender Verbindung einen leeren Bildschirm anzuzeigen. Systemleisten und Tastatur verdecken das Portal nicht. Die Bezahlansicht bleibt dieselbe wie im Browser; die APK setzt keine Zahlungs- oder Rollenfreigaben außer Kraft und führt keine parallele Kontoführung ein.
+
+### Kurztest vor Verteilung
+1. Auf einem Testgerät ab Android 8 installieren und das Portal mit Internet starten.
+2. App offline neu starten: Meldung und „Erneut versuchen“ sollten erscheinen. Verbindung wiederherstellen und erneut versuchen.
+3. Im Login die Tastatur öffnen und schließen; Inhalte und Navigation dürfen nicht unter die Systemleisten rutschen.
+4. Im Zahlbereich QR scannen: Einmal Kamera erlauben, anschließend separat verweigern und den Weg „QR-Bild auswählen“ mit einer QR-Bilddatei prüfen. Test ausschließlich mit freigegebenen Testkonten und Testbuchungen.
+5. SaS-Seiten und einen externen HTTPS-Link öffnen. Nur der externe Link soll in einer anderen App aufgehen.

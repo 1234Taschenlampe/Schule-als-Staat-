@@ -201,3 +201,26 @@
 .sas-stock-low { display:inline-block;padding:2px 6px;color:#764a21;border-radius:5px;background:#fff1db;font-size:11px;font-weight:600; }
 @media (max-width: 430px) { .sas-stock-stats { gap:6px; } .sas-stock-stats>div { padding:9px; } .sas-stock-stats strong { font-size:19px; } }
 @media (prefers-reduced-motion:reduce) { html {scroll-behavior:auto;} }
+
+/* Most-used controls are visible immediately and reachable with one hand. */
+@media (max-width: 780px) {
+  :root { --ink:#17263a; --muted:#506179; --border:#dce4ef; --canvas:#f3f5f9; --accent:#285a91; --accent-hover:#1b4878; }
+  .welcome-left { background:#182b44; padding:24px 20px; gap:18px; }
+  .welcome-left .eyebrow { display:block; font-size:10px; margin:0 0 8px; }
+  .welcome-hero { font-size:clamp(32px,9vw,54px); }
+  .welcome-sub { margin-top:10px; }
+  .welcome-side { padding:24px 20px calc(38px + env(safe-area-inset-bottom)); }
+  .topbar-left { font-size:15px; color:#182b44; }
+  .topbar .profile-trigger .avatar { background:#e6effb; color:#214d7b; }
+  .content .page-heading h1 { font-weight:740; }
+  .overview-grid .overview-card.balance-card { border-radius:20px; padding:20px; }
+  .overview-card.balance-card .payment-shortcuts .btn { margin-top:0; }
+  .bottom-button.active svg { border-radius:9px; background:#e6effb; box-shadow:0 0 0 6px #e6effb; }
+  .bottom-button.active { gap:8px; }
+  .payment-next { align-items:flex-start; flex-direction:column; gap:10px; }
+  .payment-next .btn,.payment-invoice .button-row .btn { width:100%; }
+  .payment-invoice .button-row { flex-direction:column; align-items:stretch; }
+  .payment-request-result .code-panel { display:grid; justify-content:center; }
+  .payment-grid .reader,.scanner-idle { min-height:132px; }
+  .scan-actions .btn { flex:1 0 auto; }
+}

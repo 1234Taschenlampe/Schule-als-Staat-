@@ -42,11 +42,11 @@ async function withBrowser(callback){
    }catch{res.writeHead(404);res.end();}
  });
  await new Promise(done=>server.listen(0,"127.0.0.1",done));
- const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:["--no-sandbox"]});
  try{return await callback(browser,"http://127.0.0.1:"+server.address().port);}
  finally{await browser.close();await new Promise(done=>server.close(done));}
 }
-async function openPage(browser,origin,width,loggedIn){
+async function openPage(browser,origin,width,loggedIn,options={}){
  const context=await browser.newContext({viewport:{width,height:812},deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:"light"});
  const page=await context.newPage();
  const errors=[];
@@ -54,13 +54,15 @@ async function openPage(browser,origin,width,loggedIn){
  await page.addInitScript(value=>{window.__mockLoggedIn=value;},loggedIn);
  await page.route("https://cdn.jsdelivr.net/**",route=>{
    if(route.request().url().includes("supabase.min.js"))
-     return route.fulfill({status:200,contentType:"application/javascript",body:mockSdk});
+     return route.fulfill({status:200,contentType:"application/javascript",body:options.sdk||mockSdk});
+   if(route.request().url().includes("qrcodejs")&&options.qr)
+     return route.fulfill({status:200,contentType:"application/javascript",body:options.qr});
    return route.fulfill({status:200,contentType:"application/javascript",body:""});
  });
- await page.goto(origin,{waitUntil:"domcontentloaded",timeout:20000});
+ await page.goto(origin+(options.path||""),{waitUntil:"domcontentloaded",timeout:20000});
  if(loggedIn){
    await page.locator(".bottom-nav").waitFor({state:"visible",timeout:15000});
-   await page.locator(".dashboard-intro h1").waitFor({state:"visible",timeout:15000});
+   if(!options.path)await page.locator(".dashboard-intro h1").waitFor({state:"visible",timeout:15000});
  }else await page.locator("#password-login-form").waitFor({state:"visible",timeout:15000});
  return {context,page,errors};
 }
@@ -139,5 +141,74 @@ test("WCAG automated accessibility checks on login, dashboard and module navigat
    assert.deepEqual(errors,[]);
    await context.close();
   }
+ });
+});
+
+test("cashier finds payment from mobile nav, enters comma amount and shares a confirmed QR request",async()=>{
+ const id="b69c1b4e-2d60-4c96-a952-ca3fa643f101";
+ const sdk='('+function(requestId){
+  const user={id:"72a34a2a-33bc-473a-8322-c827401f51e1",app_metadata:{}};
+  const calls=window.__paymentCalls=[];
+  let created;
+  const ok=data=>({data,error:null});
+  const auth={getSession:async()=>ok({session:{user}}),onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}};}};
+  function from(table){
+   let filter;
+   const q={select(){return q;},eq(key,value){filter=[key,value];return q;},order(){return q;},limit(){return q;},
+    single(){return Promise.resolve(table==="profiles"?ok({id:user.id,display_name:"Test Kasse",role:"cashier"}):
+     table==="wallets"?ok({balance_cents:12345}):
+     table==="payment_requests"&&filter?.[1]===requestId?ok(created):ok(null));},
+    then(resolve,reject){return Promise.resolve(ok([])).then(resolve,reject);}};
+   return q;
+  }
+  async function rpc(name,params){
+   calls.push({name,params});
+   if(name==="my_school_roles")return ok({operator:false,jobs:[]});
+   if(name==="create_payment_request"){
+    created={id:requestId,status:"pending",amount_cents:params.p_amount_cents,note:params.p_note,expires_at:"2099-12-03T11:00:00Z"};
+    return ok(requestId);
+   }
+   if(name==="lookup_payment_request")return ok({id:requestId,amount_cents:325,note:"Schulbuffet",cashier_name:"Test Schulkiosk"});
+   if(name==="settle_payment_request")return ok({status:"paid"});
+   return ok(null);
+  }
+  window.supabase={createClient:()=>({auth,from,rpc})};
+ }.toString()+')('+JSON.stringify(id)+');';
+ const qr="window.QRCode=function(node, options){const mark=document.createElement('span');mark.dataset.encoded=options.text;node.append(mark);};";
+ await withBrowser(async(browser,origin)=>{
+  const {context,page,errors}=await openPage(browser,origin,390,true,{sdk,qr});
+  try{
+   await page.locator('.bottom-nav [data-nav="pay"]').click();
+   await page.getByRole("button",{name:"QR erstellen"}).click();
+   await page.locator("#req-amount").fill("3,255");
+   await page.getByRole("button",{name:"Zahlungs-QR erstellen"}).click();
+   assert.match(await page.locator("#toast-root").innerText(),/höchstens zwei Nachkommastellen/);
+   await page.locator("#req-amount").fill("3,25");
+   await page.locator("#req-note").fill(" Schulbuffet ");
+   await page.getByRole("button",{name:"Zahlungs-QR erstellen"}).click();
+   await page.locator("#active-payment").waitFor();
+   const shared=await page.locator("#active-pay-link").inputValue();
+   assert.equal(shared,origin+"/?pay="+id);
+   assert.equal(await page.locator("#qr-output [data-encoded]").getAttribute("data-encoded"),shared);
+   assert.match(await page.locator("#active-payment").innerText(),/Wartet auf Bestätigung[\s\S]*3,25/);
+   const writes=await page.evaluate(()=>window.__paymentCalls.filter(c=>c.name==="create_payment_request"));
+   assert.deepEqual(writes,[{name:"create_payment_request",params:{p_amount_cents:325,p_note:"Schulbuffet"}}]);
+   await page.locator('.bottom-nav [data-nav="pay"]').click();
+   await page.locator("#code").fill(shared);
+   await page.getByRole("button",{name:"Zahlung öffnen"}).click();
+   await page.locator("#payment-invoice").waitFor();
+   assert.match(await page.locator("#payment-invoice").innerText(),/3,25[\s\S]*Test Schulkiosk/);
+   assert.equal(await page.evaluate(()=>window.__paymentCalls.some(c=>c.name==="settle_payment_request")),false);
+   await page.getByRole("button",{name:"Zahlung verbindlich bestätigen"}).click();
+   await page.getByRole("heading",{name:"Mein Guthaben",exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.__paymentCalls.filter(c=>c.name==="settle_payment_request").length),1);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+  const preview=await openPage(browser,origin,375,true,{path:"/?pay="+id});
+  try{
+   await preview.page.getByText("Zahlungen sind in der Projektvorschau noch nicht freigeschaltet.").waitFor();
+   assert.equal(await preview.page.locator("#payment-invoice").count(),0);
+   assert.equal(await preview.page.getByRole("button",{name:"QR erstellen"}).count(),0);
+  }finally{await preview.context.close();}
  });
 });
