@@ -7,6 +7,12 @@ on:
       - mobile-ui.css
       - tests/shop-inventory-browser.mjs
       - tests/issue-59-sale-browser.mjs
+      - tests/issue-59-postgrest-browser.mjs
+      - tests/support/issue-59-*.mjs
+      - staging/issue-59/sql/**
+      - supabase/migrations/20261202175234_harden_shop_checkout_inputs.sql
+      - supabase/schema.sql
+      - supabase/v16_shop_inventory_tax_jobs.sql
       - staging/issue-59/client/**
       - tests/visa-turnstile-inventory-ui.mjs
       - supabase/functions/visa-request/index.ts
@@ -19,6 +25,20 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: issue59_fixture
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: issue59_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U issue59_fixture -d issue59_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +47,18 @@ jobs:
           node --check shop-management.js
           node --test tests/visa-turnstile-inventory-ui.mjs
       - run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1
+          npm install --no-save --ignore-scripts playwright@1.56.1 pg@8.23.1
           npx playwright install --with-deps chromium
       - run: node --test tests/shop-inventory-browser.mjs tests/issue-59-sale-browser.mjs
+      - name: Verify the pinned PostgREST binary
+        run: |
+          set -eu
+          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v16.6/postgrest-v16.6-linux-static-x86-64.tar.xz
+          echo "335ea29f00145705fb569b1268b9c8e53d062f8f6f9188192e92ea3781d2dca1  $RUNNER_TEMP/postgrest.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP" postgrest
+          "$RUNNER_TEMP/postgrest" --version
+      - name: Verify browser receipt recovery over local PostgREST and PostgreSQL
+        env:
+          ISSUE59_LOCAL_POSTGRES: "1"
+          ISSUE59_LOCAL_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: ISSUE59_POSTGREST_BIN="$RUNNER_TEMP/postgrest" node --test tests/issue-59-postgrest-browser.mjs

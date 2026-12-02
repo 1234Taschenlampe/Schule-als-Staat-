@@ -1,29 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 
+import { testBundle } from './support/issue-59-browser-fixture.mjs';
+
 const root = new URL('../', import.meta.url);
-function testBundle() {
-  const tmp = mkdtempSync(join(tmpdir(), 'sas-sale-client-'));
-  try {
-    mkdirSync(join(tmp,'scripts'));
-    for (const path of ['app.js','index.html','shop-management.js','scripts/build-static.sh','scripts/build-worker.mjs']) {
-      cpSync(new URL(path,root), join(tmp,path));
-    }
-    const patch = new URL('staging/issue-59/client/portal.patch',root).pathname;
-    execFileSync('git',['apply','--check',patch],{cwd:tmp});
-    execFileSync('git',['apply',patch],{cwd:tmp});
-    return tmp;
-  } catch (error) {
-    rmSync(tmp,{recursive:true,force:true});
-    throw error;
-  }
-}
 const owner = '00000000-0000-4000-8000-000000000001';
 const shop = '00000000-0000-4000-8000-000000000002';
 const product = '00000000-0000-4000-8000-000000000003';
