@@ -46,24 +46,42 @@ function isUuid(x){return /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{
 function futureISO(value){const t=new Date(value);if(!Number.isFinite(t.getTime())||t.getTime()<=Date.now())throw Error("Bitte einen zukünftigen Zeitpunkt wählen.");return t.toISOString();}
 function iso(value){const t=new Date(value);if(!Number.isFinite(t.getTime()))throw Error("Datum nicht gültig.");return t.toISOString();}
 function topLink(){return headerActions(linkPage("Abstimmungen","votes")+linkPage("Konto und Zahlungen","wallet"));}
-function cardTheme(d){const m=/^custom:(#[0-9a-fA-F]{6})$/.exec(d||"");if(!m)return {cls:"sas-id-"+escapeAttr(d||"classic"),style:""};const rgb=[1,3,5].map(i=>parseInt(m[1].slice(i,i+2),16));const bright=(rgb[0]*299+rgb[1]*587+rgb[2]*114)/1000;return {cls:"sas-id-custom",style:' style="--sas-card-bg:'+m[1]+';--sas-card-ink:'+(bright>145?"#14231c":"#ffffff")+';"'};}
+function cardTheme(d){
+ const m=/^custom:(#[0-9a-fA-F]{6})$/.exec(d||"");
+ if(!m)return {cls:"sas-id-"+escapeAttr(d||"classic"),style:""};
+ const rgb=[1,3,5].map(i=>parseInt(m[1].slice(i,i+2),16)/255)
+  .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+ const luminance=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+ return {cls:"sas-id-custom",style:' style="--sas-card-bg:'+m[1]+';--sas-card-ink:'+(luminance>.179?"#000000":"#ffffff")+';"'};
+}
+function idCard(theme,identity,footer,qr=""){
+ return '<div class="sas-id rot-id '+theme.cls+'"'+theme.style+'>'+
+ '<div class="sas-id-top"><strong>Rot Vegas</strong><span>Schülerausweis<br>Schule als Staat</span></div>'+
+ '<div class="rot-id-body'+(qr?' has-qr':'')+'"><div class="rot-id-identity">'+identity+'</div>'+qr+'</div>'+
+ '<div class="sas-id-bottom">'+footer+'</div></div>';
+}
 function renderId(){
 const c=data[0],design=c?.design||"classic",theme=cardTheme(design),name=ctx.profile.display_name||c?.display_name||'Name nicht verfügbar',identityLocked=ctx.profile.role!=="admin"; // Offizielle Schulidentitaet ist fuer Buerger schreibgeschuetzt.
 return wrap(current,
- box("Mein digitaler Schülerausweis",'<div class="sas-id '+theme.cls+'"'+theme.style+'><div class="sas-id-top"><strong>Schule als Staat</strong><span>SCHÜLERAUSWEIS</span></div><div><small>Mitglied · Schulzuordnung</small><h2>'+escapeHtml(name)+'</h2><p>Klasse '+escapeHtml(c?.class_label||"nicht angegeben")+'</p></div><span class="sas-id-bottom">ID · '+escapeHtml(ctx.user.id.slice(0,8).toUpperCase())+' · GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span><div class="sas-id-inline-qr" id="sas-permanent-card-qr" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div></div>'
- +msg("Name und Klasse stammen aus der offiziellen Bürgerliste und können von Schülern hier nicht geändert werden. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
+ box("Mein digitaler Schülerausweis",idCard(theme,
+ '<small>'+(/^SAS-[A-Z0-9]+$/i.test(name)?'Bürgerkennung':'Mitglied')+'</small><h2>'+escapeHtml(name)+'</h2><p>Klasse '+escapeHtml(c?.class_label||"nicht angegeben")+'</p>',
+ '<span>ID · '+escapeHtml(ctx.user.id.slice(0,8).toUpperCase())+'</span><span>GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span>',
+ '<div class="sas-id-inline-qr" id="sas-permanent-card-qr" role="img" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div>')
+ +msg("Die Angaben aus deinem Bürgerkonto können von Schülern hier nicht geändert werden. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
  +'<div class="sas-role-chips"><strong>Deine Berufe:</strong> '+((ctx.schoolRoles?.jobs||[]).length?
    (ctx.schoolRoles.jobs||[]).map(j=>badge(j.label)).join(""):'<span class="sas-note">Noch keine Berufe zugewiesen</span>')+'</div>'
  +form("card",input("Name auf der Karte","display_name","text",'minlength="2" maxlength="80" value="'+escapeAttr(name)+'" '+(identityLocked?"readonly":""))
   +input("Klasse","class_label","text",'maxlength="24" value="'+escapeAttr(c?.class_label||"")+'" '+(identityLocked?"readonly":""))
-  +'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Klassisch","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Ausweis speichern")),
+  +'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Rot Vegas (Standard)","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Ausweis speichern")),
  headerActions(linkPage("Design-Galerie","gallery")+linkPage("3D-Ausweis bestellen","cardshop"))+
  box("Schülerausweis verwenden",'<p class="sas-note">Für die Anwesenheitskontrolle und Guthabenausgabe bleiben eigene QR-Funktionen erhalten. Eine separate QR-Schulverifizierung ist nicht mehr vorgesehen.</p><div class="verify-qr-actions">'+btn("Anwesenheit zeigen","id-attendance-qr")+btn("Ausweis für Guthaben zeigen","id-credit-qr")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle eine QR-Funktion.</span></div>'+msg("Die Verwendung der Funktionen erfordert weiterhin die jeweiligen Berechtigungen.")));
 }
 function renderGallery(){
  const currentDesign=data[0]?.design||"classic";
  return wrap(current,box("Designs für deinen Schülerausweis",'<p class="sas-note">Die Vorschau verwendet die Angaben aus deinem Bürgerkonto.</p><div class="sas-design-grid">'
- +["classic","blue","forest","mono","custom:#4c8c69"].map(v=>'<article class="sas-design-tile"><div class="sas-id '+cardTheme(v).cls+'"'+cardTheme(v).style+'><div class="sas-id-top"><strong>Schule als Staat</strong><span>SCHÜLERAUSWEIS</span></div><div><small>MITGLIED</small><h2>'+escapeHtml(ctx.profile.display_name||data[0]?.display_name||'Name nicht verfügbar')+'</h2></div><span class="sas-id-bottom">DESIGNVORSCHAU · PROJEKT 2027</span></div><h3>'+escapeHtml({"classic":"Klassisch","blue":"Blau","forest":"Waldgrün","mono":"Monochrom","custom:#4c8c69":"Eigene Farbe"}[v])+'</h3>'+btn(currentDesign===v?"Aktuell ausgewählt":"Design verwenden","choose-design",v,currentDesign===v?"muted":"primary")+'</article>').join("")+'</div>'));
+ +["classic","blue","forest","mono","custom:#4c8c69"].map(v=>'<article class="sas-design-tile">'+idCard(cardTheme(v),
+ '<small>Mitglied</small><h2>'+escapeHtml(ctx.profile.display_name||data[0]?.display_name||'Name nicht verfügbar')+'</h2>',
+ '<span>DESIGNVORSCHAU · PROJEKT 2027</span>')+'<h3>'+escapeHtml({"classic":"Rot Vegas (Standard)","blue":"Blau","forest":"Waldgrün","mono":"Monochrom","custom:#4c8c69":"Eigene Farbe"}[v])+'</h3>'+btn(currentDesign===v?"Aktuell ausgewählt":"Design verwenden","choose-design",v,currentDesign===v?"muted":"primary")+'</article>').join("")+'</div>'));
 }
 function renderVisa(){
 const personal=admin()?data:data.filter(x=>x.applicant_id===ctx.user.id);

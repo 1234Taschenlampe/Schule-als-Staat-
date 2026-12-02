@@ -234,3 +234,52 @@ test("operator dock fills the available width with five visible, evenly sized ta
   }finally{await context.close();}
  });
 });
+
+test("Rot Vegas card preserves the existing QR payload and fits phone and desktop layouts",async()=>{
+ const code="SAS-DEMO-00000000";
+ const sdk=mockSdk.replace(
+   'data:[],error:null}).then',
+   'data:table==="student_cards"?[{design:"classic",class_label:"J1"}]:[],error:null}).then'
+ ).replace('beispiel@example.test','0000000000@accounts.schule-als-staat.invalid')
+  .replace('jobs:[]}:[],error:null','jobs:[]}:name==="my_short_login_id"?"SAS-123456":name==="my_student_card_code"?'+JSON.stringify(code)+':[],error:null');
+ const qr=readFileSync(resolve(root,"node_modules/qrcodejs/qrcode.js"),"utf8")+
+  ';const originalQRCode=window.QRCode;window.QRCode=function(el,opts){window.__cardPayload=opts.text;return new originalQRCode(el,opts);};window.QRCode.CorrectLevel=originalQRCode.CorrectLevel;';
+ await withBrowser(async(browser,origin)=>{
+  for(const width of [320,390,780,1280]){
+   const context=await browser.newContext({viewport:{width,height:900},isMobile:width<781,hasTouch:width<781});
+   const page=await context.newPage();
+   const errors=[];
+   page.on("pageerror",error=>errors.push(String(error)));
+   await page.addInitScript(()=>{window.__mockLoggedIn=true;});
+   await page.route("https://cdn.jsdelivr.net/**",route=>{
+    const url=route.request().url();
+    return route.fulfill({status:200,contentType:"application/javascript",body:url.includes("supabase.min.js")?sdk:url.includes("qrcodejs")?qr:""});
+   });
+   await page.goto(origin);
+   await page.locator('[data-nav="idcard"]:visible').first().click();
+   const card=page.locator(".rot-id");
+   await card.locator("canvas").waitFor({state:"attached"});
+   assert.match(await page.title(),/Schülerausweis · Rot Vegas/);
+   assert.equal(await page.evaluate(()=>window.__cardPayload),code);
+   assert.match(await card.innerText(),/Rot Vegas[\s\S]*SAS-123456[\s\S]*Klasse J1[\s\S]*12.–16.07.2027/);
+   assert.ok(await page.locator('input[name="display_name"]').evaluate(input=>input.readOnly));
+   const metrics=await card.evaluate(el=>{
+    const bounds=el.getBoundingClientRect();
+    const ident=el.querySelector(".rot-id-identity").getBoundingClientRect();
+    const qr=el.querySelector(".sas-id-inline-qr"),qrBounds=qr.getBoundingClientRect();
+    return {cardWidth:bounds.width, identRight:ident.right, qrLeft:qrBounds.left, qrRight:qrBounds.right,
+     cardRight:bounds.right,padding:parseFloat(getComputedStyle(qr).paddingLeft),
+     overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth};
+   });
+   assert.ok(metrics.identRight<metrics.qrLeft&&metrics.qrRight<metrics.cardRight&&metrics.padding>=9&&metrics.overflow<=1,JSON.stringify(metrics));
+   if(width===390&&process.env.ROTVEGAS_CARD_SNAPSHOT)
+    await card.screenshot({path:process.env.ROTVEGAS_CARD_SNAPSHOT,animations:"disabled",scale:"css"});
+   await page.getByRole("button",{name:"Design-Galerie"}).click();
+   await page.locator(".sas-design-tile .rot-id").first().waitFor();
+   assert.equal(await page.locator(".sas-design-tile .rot-id").count(),5);
+   assert.equal(await page.locator("#sas-permanent-card-qr").count(),0);
+   assert.deepEqual(errors,[]);
+   await context.close();
+  }
+ });
+});
