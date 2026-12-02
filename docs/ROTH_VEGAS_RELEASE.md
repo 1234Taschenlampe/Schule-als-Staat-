@@ -37,3 +37,11 @@ Die Spalte „Portalzugriff“ ist keine umfassend bestätigte Datenbank-ACL. Di
 ## Sichere Auslieferung
 
 `scripts/deploy-worker-safe.mjs` benötigt die erwartete SHA des laufenden Workers, eine ausdrückliche Liste der freigegebenen Pfade und einen neuen privaten Backup-Dateipfad. Es erhält Extrapfade und Laufzeit unverändert, vergleicht den Stand vor dem Schreiben nochmals und verifiziert den kompletten Worker per Read-back. Die API hat dafür keine in diesem Ablauf verwendete atomare Compare-and-swap-Sperre: nur ein Release gleichzeitig. Basisabweichung heißt stoppen, nicht erzwingen. Sicherung nicht in den öffentlichen Git-Verlauf oder ein Artefakt laden.
+
+## Erste Auslieferung, 2. Dezember 2026
+
+- [Git-Stand e5d077d](https://github.com/1234Taschenlampe/Schule-als-Staat-/commit/e5d077d4a8f9707f91971cc6810e5ca0491efbce). Abgenommene Teiländerung: separate Verwaltungsübersicht, keine eigenen Bürgerwege für das reine Administratorkonto, vorhandene Mitarbeiter- und Druckwege bleiben erhalten.
+- Eine Datenbankmigration für fünf eigene Ausweis-/Anwesenheitsfunktionen wurde nach der Definitionensicherung eingespielt und per Definition und unveränderten ACL/Ownern verifiziert. Sie ändert keine Schülerdatensätze und widerruft keine bereits ausgestellten Codes. Die separate Checkout-Migration wurde nicht angewendet.
+- Worker-Version `f63bd481-1926-49a2-8a94-3bee131453d3`; Deployment `5acf44f8-31e1-4f63-9320-08b7f8862672`; vorherige Version `f1370b20-f3ac-4e6c-9d26-02a888fda6c6`. HTTPS-Read-back der vier neuen Assets plus acht parallel bestehenden Assets war bytegenau. Keine Zahlung, kein NFC-Betrieb und kein produktives Testkonto.
+- 88 lokale Prüfungen bestanden, darunter Rollenbrowser, PGlite-Datenbankfixtures, NFC-Integration mit Simulation und Stripe-Sandboxfixtures. 3.000 normale lokale Abrufe ohne Fehler. Hardware, echtes Lastverhalten und Live-Ende-zu-Ende mit freigegebenen Konten stehen aus.
+- Zwei GitHub-Browserjobs scheiterten vor Testbeginn: der wechselnde Runner hat Ubuntu 26.04, Playwright 1.56.1 unterstützt diese Kombination nicht. Browserjobs auf Ubuntu 24.04 gebunden; erneute Ausführung noch abzuwarten. Keine Zusammenführung in `main` vor überprüftem CI- und Abgleichstatus.

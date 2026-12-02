@@ -49,6 +49,11 @@ jobs:
           node tests/self-signup-flow.mjs
           node scripts/build-worker.mjs
           node --check dist/schule-als-staat-worker.js
+      - name: Local-only database and payment regression checks
+        run: |
+          npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1
+          node --experimental-strip-types --test tests/citizen-self-issuance-db.mjs tests/shop-checkout-db.mjs tests/visa-stripe-sandbox.mjs
+          node --test tests/nfc-payment.mjs tests/worker-asset-plan.mjs
       - name: Verify static hosting bundle
         run: |
           sh scripts/build-static.sh
