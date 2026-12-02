@@ -242,8 +242,11 @@ test("Rot Vegas card preserves the existing QR payload and fits phone and deskto
    'data:table==="student_cards"?[{design:"classic",class_label:"J1"}]:[],error:null}).then'
  ).replace('beispiel@example.test','0000000000@accounts.schule-als-staat.invalid')
   .replace('jobs:[]}:[],error:null','jobs:[]}:name==="my_short_login_id"?"SAS-123456":name==="my_student_card_code"?'+JSON.stringify(code)+':[],error:null');
- const qr=readFileSync(resolve(root,"node_modules/qrcodejs/qrcode.js"),"utf8")+
-  ';const originalQRCode=window.QRCode;window.QRCode=function(el,opts){window.__cardPayload=opts.text;return new originalQRCode(el,opts);};window.QRCode.CorrectLevel=originalQRCode.CorrectLevel;';
+ // The browser test needs only the generator boundary; screenshots may use the real library.
+ const qr=process.env.ROTVEGAS_CARD_SNAPSHOT
+  ? readFileSync(resolve(root,"node_modules/qrcodejs/qrcode.js"),"utf8")+
+    ';const originalQRCode=window.QRCode;window.QRCode=function(el,opts){window.__cardPayload=opts.text;return new originalQRCode(el,opts);};window.QRCode.CorrectLevel=originalQRCode.CorrectLevel;'
+  : 'window.QRCode=function(el,opts){window.__cardPayload=opts.text;const canvas=document.createElement("canvas");canvas.width=opts.width;canvas.height=opts.height;el.append(canvas);};';
  await withBrowser(async(browser,origin)=>{
   for(const width of [320,390,780,1280]){
    const context=await browser.newContext({viewport:{width,height:900},isMobile:width<781,hasTouch:width<781});
