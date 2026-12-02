@@ -258,7 +258,7 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
    }
    return`)
   .replace('beispiel@example.test','0000000000@accounts.schule-als-staat.invalid')
-  .replace('jobs:[]}:[],error:null','jobs:[]}:name==="my_short_login_id"?"SAS-123456":name==="my_student_card_code"?'+JSON.stringify(code)+':[],error:null');
+  .replace('jobs:[]}:[],error:null','jobs:[]}:name==="my_short_login_id"?"SAS-123456":name==="create_attendance_pass"?"SAS-ATT-TEST":name==="my_student_card_code"?'+JSON.stringify(code)+':[],error:name==="my_student_card_code"&&window.__rejectPersonalQr?{message:"backend detail"}:null');
  // The browser test needs only the generator boundary; screenshots may use the real library.
  const qr=process.env.ROTVEGAS_CARD_SNAPSHOT
   ? readFileSync(resolve(root,"node_modules/qrcodejs/qrcode.js"),"utf8")+
@@ -298,6 +298,22 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
    assert.ok(metrics.identRight<metrics.qrLeft&&metrics.qrRight<metrics.cardRight&&metrics.padding>=9&&metrics.overflow<=1,JSON.stringify(metrics));
    if(width===390&&process.env.ROTVEGAS_CARD_SNAPSHOT)
     await card.screenshot({path:process.env.ROTVEGAS_CARD_SNAPSHOT,animations:"disabled",scale:"css"});
+   await page.getByRole("button",{name:"QR für Guthabenausgabe"}).click();
+   await page.locator("#student-id-qr-code canvas").waitFor();
+   assert.match(await page.locator("#student-id-qr-code").innerText(),/löst selbst keine Zahlung aus/);
+   assert.doesNotMatch(await page.locator(".sas-feedback").innerText(),/gespeichert/);
+   await page.getByRole("button",{name:"QR für Anwesenheit"}).click();
+   await page.getByText("Anwesenheitskontrolle: 2 Minuten gültig.").waitFor();
+   assert.equal(await page.evaluate(()=>window.__cardPayload),"SAS-ATT-TEST");
+   await page.evaluate(()=>{window.__rejectPersonalQr=true;});
+   await page.locator('select[name="design"]').selectOption("forest");
+   await page.getByRole("button",{name:"Design speichern"}).click();
+   await page.getByText("QR-Code nicht verfügbar.",{exact:true}).waitFor();
+   assert.match(await card.innerText(),/SAS-123456/);
+   assert.doesNotMatch(await page.locator("#main-content").innerText(),/backend detail/);
+   await page.evaluate(()=>{window.__rejectPersonalQr=false;});
+   await page.getByRole("button",{name:"Ausweis neu laden"}).click();
+   await card.locator("canvas").waitFor({state:"attached"});
    await page.getByRole("button",{name:"Design-Galerie"}).click();
    await page.locator(".sas-design-tile .rot-id").first().waitFor();
    assert.equal(await page.locator(".sas-design-tile .rot-id").count(),5);

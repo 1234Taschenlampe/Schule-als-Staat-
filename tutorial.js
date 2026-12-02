@@ -5,14 +5,14 @@
   const topics = {
     home: {
       page: "home", label: "Start", title: "Willkommen in Roth Vegas",
-      text: "Dieser kurze Rundgang zeigt dir die Bereiche, die für dein Konto freigeschaltet sind.",
-      how: ["Auf „Start“ findest du die Übersicht.", "Unter „Bereiche“ findest du die weiteren Funktionen."],
+      text: "Du siehst nur Schritte zu Funktionen, die dein Konto öffnen kann.",
+      how: ["Unter „Bereiche“ siehst du die verfügbaren Funktionen."],
       note: "In diesem Rundgang wird nichts bezahlt, beantragt oder abgestimmt."
     },
     idcard: {
       page: "idcard", label: "Ausweis", title: "Deinen Ausweis zeigen",
-      text: "Der Ausweis-QR zeigt, wer du im Projekt bist. Er ist kein Zahlungs-QR.",
-      how: ["Tippe auf „Ausweis“.", "Zeige deinen Ausweis-QR an der vorgesehenen Stelle direkt auf dem Handy."],
+      text: "Mit dem Ausweis-QR weist du dein Projektkonto vor. Er ist kein Zahlungs-QR.",
+      how: ["Tippe auf „Ausweis“.", "Zeige den QR-Code direkt auf deinem Handy, wenn du nach deinem Ausweis gefragt wirst."],
       note: "Dein Ausweis-QR ist persönlich. Veröffentliche ihn nicht."
     },
     preview: {

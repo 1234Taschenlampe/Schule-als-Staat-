@@ -26,7 +26,7 @@ test('dashboard and portal have usable role-aware navigation without exposing pr
  for(const role of ['member','cashier','admin']){
   const x=await launch(role,'Alex <Beispiel>');
   assert.doesNotMatch(x.root.innerHTML,/Alex (?:&lt;|<)Beispiel/);
-  assert.match(x.root.innerHTML,role==='member'?/Dein Zugang ist eingerichtet/:/Guten Tag,/);
+  assert.match(x.root.innerHTML,role==='member'?/Dein Zugang ist eingerichtet/:/Übersicht/);
   assert.doesNotMatch(x.root.innerHTML,/NaN|\.\/portal\/|V4 ·/);
   assert.equal(x.root.innerHTML.includes('data-nav="admin"'),role==='admin');
   assert.equal(x.root.innerHTML.includes('data-nav="register"'),role!=='member');
