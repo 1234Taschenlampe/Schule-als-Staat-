@@ -40,7 +40,7 @@ Die Pipeline `.github/workflows/android-app.yml` erstellt die APK bei Änderunge
 ## Spätere Tap-to-Pay-Implementierung
 Ein sicheres NFC-Zahlungssystem benötigt eine serverseitig autorisierte Transaktion, Empfänger/Betrag-Bestätigung, Replay-Schutz, Widerruf, Zeitlimits, Hardware- und Gerätetests. Dieses APK führt ausdrücklich keine NFC-Zahlungen aus.
 
-## Vorschau 0.2: Rot Vegas
+## Vorschau 0.2: Roth Vegas
 Der Android-Startbildschirm zeigt Ladefortschritt und einen verständlichen Fehler mit „Erneut versuchen“, statt bei fehlender Verbindung einen leeren Bildschirm anzuzeigen. Systemleisten und Tastatur verdecken das Portal nicht. Die Bezahlansicht bleibt dieselbe wie im Browser; die APK setzt keine Zahlungs- oder Rollenfreigaben außer Kraft und führt keine parallele Kontoführung ein.
 
 ### Kurztest vor Verteilung

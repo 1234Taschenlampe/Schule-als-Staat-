@@ -235,7 +235,7 @@ test("operator dock fills the available width with five visible, evenly sized ta
  });
 });
 
-test("Rot Vegas card preserves the existing QR payload and fits phone and desktop layouts",async()=>{
+test("Roth Vegas card preserves the existing QR payload and fits phone and desktop layouts",async()=>{
  const code="SAS-DEMO-00000000";
  const sdk=mockSdk.replace(
    'data:[],error:null}).then',
@@ -262,9 +262,9 @@ test("Rot Vegas card preserves the existing QR payload and fits phone and deskto
    await page.locator('[data-nav="idcard"]:visible').first().click();
    const card=page.locator(".rot-id");
    await card.locator("canvas").waitFor({state:"attached"});
-   assert.match(await page.title(),/Schülerausweis · Rot Vegas/);
+   assert.match(await page.title(),/Schülerausweis · Roth Vegas/);
    assert.equal(await page.evaluate(()=>window.__cardPayload),code);
-   assert.match(await card.innerText(),/Rot Vegas[\s\S]*SAS-123456[\s\S]*Klasse J1[\s\S]*12.–16.07.2027/);
+   assert.match(await card.innerText(),/Roth Vegas[\s\S]*SAS-123456[\s\S]*Klasse J1[\s\S]*12.–16.07.2027/);
    assert.ok(await page.locator('input[name="display_name"]').evaluate(input=>input.readOnly));
    const metrics=await card.evaluate(el=>{
     const bounds=el.getBoundingClientRect();

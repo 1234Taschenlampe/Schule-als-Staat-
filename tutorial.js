@@ -4,7 +4,7 @@
 
   const topics = {
     home: {
-      page: "home", label: "Start", title: "Willkommen in Rot Vegas",
+      page: "home", label: "Start", title: "Willkommen in Roth Vegas",
       text: "Dieser kurze Rundgang zeigt dir die Bereiche, die für dein Konto freigeschaltet sind.",
       how: ["Auf „Start“ findest du die Übersicht.", "Unter „Bereiche“ findest du die weiteren Funktionen."],
       note: "In diesem Rundgang wird nichts bezahlt, beantragt oder abgestimmt."
@@ -123,12 +123,12 @@
     const steps = session.steps;
     const lesson = steps[index];
     if (!lesson) {
-      tour.innerHTML = '<header class="sas-tour-head"><p class="sas-tour-kicker">ROT VEGAS</p></header>'+
+      tour.innerHTML = '<header class="sas-tour-head"><p class="sas-tour-kicker">ROTH VEGAS</p></header>'+
         '<div class="sas-tour-content"><h2 id="sas-tour-title" tabindex="-1">Rundgang abgeschlossen</h2>'+
         '<p id="sas-tour-desc">Du kannst ihn jederzeit unter „Profil“ (am Computer „Einstellungen“) erneut starten.</p></div>'+
         '<footer class="sas-tour-actions"><button type="button" class="btn primary" data-tour="done">Zum Portal</button></footer>';
     } else {
-      tour.innerHTML = '<header class="sas-tour-head"><div class="sas-tour-meta"><p class="sas-tour-kicker">ROT VEGAS · RUNDGANG</p>'+
+      tour.innerHTML = '<header class="sas-tour-head"><div class="sas-tour-meta"><p class="sas-tour-kicker">ROTH VEGAS · RUNDGANG</p>'+
         '<p class="sas-tour-counter">'+(index+1)+' von '+steps.length+'</p></div>'+
         '<progress class="sas-tour-progress" aria-label="Rundgang-Fortschritt" value="'+(index+1)+'" max="'+steps.length+'"></progress></header>'+
         '<div class="sas-tour-content"><h2 id="sas-tour-title" tabindex="-1">'+lesson.title+'</h2>'+

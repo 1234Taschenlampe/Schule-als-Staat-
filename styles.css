@@ -67,7 +67,7 @@
 .sas-support-suggestion:hover{border-color:var(--accent);background:#ecf3ff}
 .sas-support-suggestion:focus-visible{outline:3px solid #8ab7f7;outline-offset:2px}
 @media(max-width:480px){.sas-support-suggestions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
-/* Rot Vegas portal: a restrained blue/ink palette with clear payment hierarchy. */
+/* Roth Vegas portal: a restrained blue/ink palette with clear payment hierarchy. */
 :root{--ink:#17263a;--muted:#506179;--border:#dce4ef;--canvas:#f3f5f9;--accent:#285a91;--accent-hover:#1b4878;--shadow:0 6px 18px #17263a07;background:var(--canvas)}
 body{color:var(--ink)}
 .welcome-left{background:#182b44;color:#fff;isolation:isolate;position:relative;overflow:hidden}
