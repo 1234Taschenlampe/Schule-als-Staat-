@@ -13,14 +13,6 @@
 @media(max-width:780px){.sidebar{display:none}.topbar{height:64px;padding:0 20px}.topbar-left{font-size:11px;gap:8px}.topbar-right{gap:8px}.search-trigger{padding:10px}.search-trigger svg{width:20px;height:20px}.content{padding:30px 20px 40px}.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:50;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--border);background:#ffffffed;backdrop-filter:blur(20px);padding:7px max(6px,env(safe-area-inset-left)) calc(7px + env(safe-area-inset-bottom))}.bottom-button{background:none;border:0;color:#747782;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;min-height:48px;font-size:10px;font-weight:500;padding:5px 0}.bottom-button.active{color:var(--accent)}.bottom-button svg{width:21px;height:21px}.page-footer{margin-bottom:calc(70px + env(safe-area-inset-bottom));padding:20px;font-size:10px}.page-heading{margin-bottom:26px}h1{font-size:30px}.dashboard-intro{display:block}.dashboard-intro .live-label{margin:-10px 0 22px}.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.overview-card{padding:20px;min-height:255px}.overview-card .btn{font-size:11px;width:100%;padding:11px 10px}.overview-card:last-child{min-height:220px}.overview-card .stat-value{font-size:25px}.overview-card .card-header{gap:8px;flex-wrap:nowrap}.overview-card .pill{font-size:9px}.card{padding:22px}.grid{gap:16px}.home-modules{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.home-modules .module-tile{align-items:flex-start;flex-direction:column;gap:14px;padding:18px;min-height:172px}.home-modules .module-arrow{display:none}.section-heading{margin-top:30px}.section-heading h2{font-size:17px}.section-heading .btn{font-size:11px;padding:8px 2px}.welcome{grid-template-columns:1fr}.welcome-left{padding:26px;gap:32px;border-right:0;border-bottom:1px solid var(--border)}.welcome-left .brand{padding-bottom:0}.welcome-hero{font-size:42px;letter-spacing:-1.7px}.welcome-hero br:nth-of-type(2){display:none}.welcome-hero span:before{content:' '}.welcome-sub{font-size:13px;margin-top:18px;max-width:450px}.welcome-left>.small,.welcome-left>.project-social{display:none}.welcome-side{padding:34px 24px 50px}.welcome-left .eyebrow{margin-bottom:12px}.login-box{max-width:440px}.quick{align-items:flex-start;flex-direction:column}.item-amount{font-size:11px;white-space:normal;max-width:100px;text-align:right}.confirm-line{font-size:13px;overflow-wrap:anywhere}.poll-footer .btn{width:100%}#toast-root{bottom:calc(88px + env(safe-area-inset-bottom));right:16px}.dialog-results .module-tile{flex-direction:row}.dialog-results .module-arrow{display:block}#portal-search{padding:20px;max-height:85dvh}.page-footer span{display:none}}
 @media(max-width:390px){.content{padding:26px 14px 36px}.topbar{padding:0 14px}.topbar-left{font-size:10px}.overview-grid{grid-template-columns:1fr}.overview-card:last-child{grid-column:auto}.overview-card{min-height:245px}.home-modules{grid-template-columns:1fr}.home-modules .module-tile{min-height:94px;flex-direction:row;align-items:center}.home-modules .module-arrow{display:block}.card{padding:19px}.button-row .btn{flex:1}.stat-value{font-size:30px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-/* Official school project emblem supplied by the project team. */
-.brand .brand-mark,.welcome-left .brand .brand-mark{
-  background:#f5f5ef url("data:image/jpeg;base64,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") center/cover no-repeat !important;
-  border-radius:50%;color:transparent!important;font-size:0;
-  flex:0 0 42px;overflow:hidden;
-  box-shadow:0 0 0 1px rgba(9,45,27,.14);
-}
-
 /* Prelaunch: unavailable modules remain visible as non-interactive teasers. */
 .sas-preview-locked{opacity:1!important;cursor:not-allowed!important;color:#767e8d!important}
 .module-tile.sas-preview-locked{background:#f5f6f8;border:1px dashed #cbd0d8;box-shadow:none;filter:saturate(.55)}
@@ -67,32 +59,31 @@
 .sas-support-suggestion:hover{border-color:var(--accent);background:#ecf3ff}
 .sas-support-suggestion:focus-visible{outline:3px solid #8ab7f7;outline-offset:2px}
 @media(max-width:480px){.sas-support-suggestions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
-/* Roth Vegas portal: a restrained blue/ink palette with clear payment hierarchy. */
-:root{--ink:#17263a;--muted:#506179;--border:#dce4ef;--canvas:#f3f5f9;--accent:#285a91;--accent-hover:#1b4878;--shadow:0 6px 18px #17263a07;background:var(--canvas)}
+/* Roth Vegas colors: flag green, dark green for text and white surfaces. */
+:root{--roth-forest:#153d2a;--roth-green:#196441;--roth-ink:#18392b;--roth-tint:#e7f2e9;--roth-line:#cedfd3;--roth-soft:#d9ecdd;--ink:#172a23;--muted:#4e6258;--border:var(--roth-line);--canvas:#f4f8f4;--accent:var(--roth-green);--accent-hover:#104b30;--shadow:0 6px 18px #172a2307;background:var(--canvas)}
 body{color:var(--ink)}
-.welcome-left{background:#182b44;color:#fff;isolation:isolate;position:relative;overflow:hidden}
-.welcome-left::after{content:"";position:absolute;z-index:-1;inset:auto -12% -47% auto;width:min(78vw,720px);aspect-ratio:1;border:1px solid #ffffff24;border-radius:50%;box-shadow:0 0 0 40px #ffffff0a,0 0 0 88px #ffffff08;pointer-events:none}
-.welcome-left .eyebrow,.welcome-left .small,.welcome-left .welcome-sub,.welcome-left .brand-sub,.welcome-left .project-social{color:#d5e4f6}
-.welcome-left .brand-name{color:#fff}.welcome-hero span{color:#9ed1ff}
+.welcome-left{background:var(--roth-forest);color:#fff}
+.welcome-left .eyebrow,.welcome-left .small,.welcome-left .welcome-sub,.welcome-left .brand-sub,.welcome-left .project-social{color:#d8ecdd}
+.welcome-left .brand-name{color:#fff}
 .welcome-side .page-heading:has(h1){margin-bottom:20px}.login-box .page-heading .lead{margin-bottom:0}
-.sidebar{background:#fafbfd}.sidebar .brand-sub{font-size:12px}
-.nav-button.active{background:#e6effb;color:#22598d}.topbar{background:#fff}
-.content .page-heading .eyebrow{color:#235889}.content .page-heading .lead{line-height:1.55}
-.overview-grid .overview-card.balance-card,.wallet-hero,.overview-grid .preview-idcard{background:#182b44;border-color:#182b44;color:#fff}
-.overview-grid .overview-card.balance-card .stat-label,.overview-grid .overview-card.balance-card .stat-caption,.wallet-hero .stat-label,.wallet-hero .stat-caption,.preview-idcard .details{color:#d5e4f6}
-.balance-card .module-icon,.wallet-hero .module-icon,.preview-idcard .module-icon{color:#d9ecff;background:#2e4664}
-.balance-card .pill,.preview-idcard .pill{color:#d9ecff;background:#2e4664}
+.sidebar{background:#f8fbf8}.sidebar .brand-sub{font-size:12px}
+.nav-button.active{background:var(--roth-tint);color:var(--roth-ink)}.topbar{background:#fff}
+.content .page-heading .eyebrow{color:var(--roth-green)}.content .page-heading .lead{line-height:1.55}
+.overview-grid .overview-card.balance-card,.wallet-hero,.overview-grid .preview-idcard{background:var(--roth-forest);border-color:var(--roth-forest);color:#fff}
+.overview-grid .overview-card.balance-card .stat-label,.overview-grid .overview-card.balance-card .stat-caption,.wallet-hero .stat-label,.wallet-hero .stat-caption,.preview-idcard .details{color:#d8ecdd}
+.balance-card .module-icon,.wallet-hero .module-icon,.preview-idcard .module-icon{color:#eefaf0;background:#315641}
+.balance-card .pill,.preview-idcard .pill{color:#eefaf0;background:#315641}
 .overview-grid .preview-idcard{order:-1}
 .wallet-hero-content .module-icon{margin-bottom:16px}
 .wallet-hero .stat-value,.balance-card .stat-value{font-size:clamp(28px,5vw,43px)}
 .payment-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
 .payment-shortcuts .btn{min-height:44px;min-width:0}
-.balance-card .payment-shortcuts .primary,.wallet-hero .payment-shortcuts .primary,.preview-idcard .btn{background:#eaf4ff;color:#183a60;border-color:#eaf4ff}
+.balance-card .payment-shortcuts .primary,.wallet-hero .payment-shortcuts .primary,.preview-idcard .btn{background:#f0faf1;color:var(--roth-ink);border-color:#f0faf1}
 .balance-card .payment-shortcuts .primary:hover,.wallet-hero .payment-shortcuts .primary:hover,.preview-idcard .btn:hover{background:#fff}
-.btn.pay-secondary{background:#eef4fc;color:#204e7c;border:1px solid #ccdaec}
-.btn.pay-secondary:hover{background:#e2edfa}
-.balance-card .btn.pay-secondary,.wallet-hero .btn.pay-secondary{background:#283f5b;color:#f1f7ff;border-color:#57728f}
-.balance-card .btn.pay-secondary:hover,.wallet-hero .btn.pay-secondary:hover{background:#355879}
+.btn.pay-secondary{background:#edf6ee;color:var(--roth-ink);border:1px solid var(--roth-line)}
+.btn.pay-secondary:hover{background:var(--roth-soft)}
+.balance-card .btn.pay-secondary,.wallet-hero .btn.pay-secondary{background:#2f5440;color:#f3faf5;border-color:#688773}
+.balance-card .btn.pay-secondary:hover,.wallet-hero .btn.pay-secondary:hover{background:#3e644d}
 .payment-grid{align-items:start}
 .payment-next{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:16px}
 .payment-next .details{margin:6px 0 0}

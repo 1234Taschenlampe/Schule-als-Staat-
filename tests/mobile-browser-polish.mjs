@@ -323,3 +323,35 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
   }
  });
 });
+
+test("the original green and white flag is visible at sign-in and on Start",async()=>{
+ await withBrowser(async(browser,origin)=>{
+  for (const width of [320,390,1280]){
+   for (const loggedIn of [false,true]){
+    const context=await browser.newContext({viewport:{width,height:800},isMobile:width<781,hasTouch:width<781});
+    const page=await context.newPage();
+    await page.addInitScript(active=>{window.__mockLoggedIn=active;},loggedIn);
+    await page.route("https://cdn.jsdelivr.net/**",route=>route.fulfill({
+     status:200,contentType:"application/javascript",body:route.request().url().includes("supabase.min.js")?mockSdk:""
+    }));
+    await page.goto(origin);
+    const flag=page.getByRole("img",{name:/Flagge von Roth Vegas/});
+    await flag.waitFor({state:"visible"});
+    const {size,width:flagWidth,height:flagHeight}=await flag.evaluate(async node=>{
+     const image=new Image();
+     image.src=getComputedStyle(node).backgroundImage.match(/^url\("(.*)"\)$/)?.[1];
+     await image.decode();
+     const bounds=node.getBoundingClientRect();
+     return {size:image.naturalWidth,width:bounds.width,height:bounds.height};
+    });
+    assert.equal(size,550);
+    assert.ok(flagWidth>=60&&flagHeight>=35);
+    if(loggedIn&&width<781)assert.equal(await page.locator(".bottom-button.active .bottom-icon").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(25, 100, 65)");
+    if(width===390&&process.env.ROTH_FLAG_PREVIEW){
+     await page.screenshot({path:process.env.ROTH_FLAG_PREVIEW+(loggedIn?"-start.png":"-login.png"),animations:"disabled",scale:"css"});
+    }
+    await context.close();
+   }
+  }
+ });
+});
