@@ -7,12 +7,13 @@ const sql=read("supabase/migrations/20261103_student_preview_write_guard.sql");
 const app=read("app.js");
 const tutorial=read("tutorial.js");
 
-test("preview hides neither the student card nor ballot functionality",()=>{
- assert.match(app,/previewOpenPages=new Set\(\["home","apps","idcard","gallery","cardshop","votes","settings"\]\)/);
+test("preview keeps the student card and current administrator-only voting policy",()=>{
+ assert.match(app,/previewOpenPages=new Set\(\["home","apps","idcard","gallery","cardshop","settings"\]\)/);
  assert.match(app,/previewTeaserPages=new Set/);
  assert.match(app,/function previewLocked\(id\)/);
  assert.match(app,/function roleAllowed\(id\)/);
  assert.match(app,/function allowed\(id\)/);
+ assert.match(app,/id==="votes"&&!administrator\)return false/);
  assert.match(app,/disabled aria-disabled="true"/);
  assert.match(app,/!isPreviewMember\(\)/);
  assert.match(tutorial,/previewOnly/);

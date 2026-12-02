@@ -5,13 +5,13 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 const read=n=>readFileSync(new URL('../'+n,import.meta.url),'utf8');
 async function launch(role='member',email='ui@example.test',stubPublicVisa=false,schoolRoles={operator:false,jobs:[]},clock=Date){
  const listeners={},intervals=[];
- const root={innerHTML:'',addEventListener:(k,v)=>listeners[k]=v};
+ const root={innerHTML:'',querySelector:()=>null,addEventListener:(k,v)=>listeners[k]=v};
  const windowListeners={},visaRoot={innerHTML:''};
  const featureRoot={innerHTML:'',textContent:'',isConnected:true,addEventListener(){},querySelector(){return null;}};
  const user={id:'73abccce-04ad-49c0-a6b0-39234bc369c7',email};
  const profile={id:user.id,display_name:'Alex <Beispiel>',role,vote_eligible:true};
  const rows={profiles:profile,wallets:{balance_cents:12345},wallet_ledger:[],cash_sales:[],payment_requests:[]};
- const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:[],error:null}),auth:{getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
+ const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:name==='my_short_login_id'?'SAS-902002':[],error:null}),auth:{getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
  const document={getElementById:id=>id==='app'?root:id==='toast-root'?{appendChild:()=>{}}:id==='sas-visa-public-root'?visaRoot:id==='sas-live-module'?featureRoot:null,addEventListener:()=>{},querySelector:()=>null,activeElement:null,hidden:false};
  const window={NV_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'public'},supabase:{createClient:()=>api},addEventListener:(key,callback)=>windowListeners[key]=callback,scrollTo:()=>{},scrollY:0};
  const sandbox={window,document,location:{search:'',hash:'',href:'https://example.test/',origin:'https://example.test',pathname:'/'},URL,URLSearchParams,Intl,Date:clock,console,setInterval:f=>intervals.push(f),setTimeout:()=>{},navigator:{},history:{replaceState:()=>{}}};
@@ -22,17 +22,18 @@ async function launch(role='member',email='ui@example.test',stubPublicVisa=false
  await new Promise(resolve=>setImmediate(resolve));
  return {root,listeners,windowListeners,visaRoot,featureRoot,intervals,document,sandbox,async click(id){listeners.click({preventDefault(){},target:{closest:()=>({dataset:{nav:id}})}});await new Promise(resolve=>setImmediate(resolve));}};
 }
-test('dashboard and portal have usable role-aware navigation; user text is escaped',async()=>{
+test('dashboard and portal have usable role-aware navigation without exposing profile names',async()=>{
  for(const role of ['member','cashier','admin']){
-  const x=await launch(role);
-  assert.match(x.root.innerHTML,/Alex &lt;Beispiel&gt;/);
+  const x=await launch(role,'Alex <Beispiel>');
+  assert.doesNotMatch(x.root.innerHTML,/Alex (?:&lt;|<)Beispiel/);
   assert.match(x.root.innerHTML,role==='member'?/Dein Zugang ist eingerichtet/:/Guten Tag,/);
   assert.doesNotMatch(x.root.innerHTML,/NaN|\.\/portal\/|V4 ·/);
   assert.equal(x.root.innerHTML.includes('data-nav="admin"'),role==='admin');
   assert.equal(x.root.innerHTML.includes('data-nav="register"'),role!=='member');
   await x.click('apps');
   assert.match(x.root.innerHTML,/Alle Bereiche/);
-  for(const id of ['idcard','gallery','map','rooms','shops','votes','lost'])assert.match(x.root.innerHTML,new RegExp('data-nav="'+id+'"'));
+  for(const id of ['idcard','gallery','map','rooms','shops','lost'])assert.match(x.root.innerHTML,new RegExp('data-nav="'+id+'"'));
+  assert.equal(x.root.innerHTML.includes('data-nav="votes"'),role==='admin');
   assert.doesNotMatch(x.root.innerHTML,/data-nav="(?:visa|guestvisa)"/,'paused ViSA is not listed for any role');
   for(const id of ['bulletin','blog','events','jobs','laws','parties','courts']){
    assert.equal(x.root.innerHTML.includes('data-nav="'+id+'"'),role==='admin'||role==='member',id+' navigation preview mismatch');
@@ -40,34 +41,36 @@ test('dashboard and portal have usable role-aware navigation; user text is escap
   if(role==='member'){await x.click('admin');assert.match(x.root.innerHTML,/Alle Bereiche/);}
  }
 });
-test('prelaunch preview locks student modules but keeps polls, ID and account settings reachable',async()=>{
+test('prelaunch preview locks student modules but keeps ID and account settings reachable',async()=>{
  const x=await launch('member');
  assert.match(x.root.innerHTML,/sas-preview-locked/);
  assert.match(x.root.innerHTML,/disabled aria-disabled="true"/);
- assert.match(x.root.innerHTML,/Umfragen & Abstimmungen/);
+ assert.doesNotMatch(x.root.innerHTML,/data-nav="votes"/);
  assert.doesNotMatch(x.root.innerHTML,/Letzte Kontobewegungen/);
  await x.click('apps');
  assert.match(x.root.innerHTML,/data-nav="map"[^>]*disabled aria-disabled="true"/);
  await x.click('map'); // simulated direct click cannot bypass the route guard
  assert.match(x.root.innerHTML,/Alle Bereiche/);
  await x.click('votes');
- assert.match(x.root.innerHTML,/Abstimmungen/);
+ assert.match(x.root.innerHTML,/Alle Bereiche/);
  await x.click('idcard');
  assert.match(x.document.title,/Schülerausweis/);
  assert.match(x.featureRoot.innerHTML,/Schülerausweis/);
  await x.click('settings');
  assert.match(x.root.innerHTML,/Passwort ändern/);
 });
-test('polls close for normal pupils after 26 November but ID remains available',async()=>{
+test('administrator voting policy remains in place while pupil IDs stay available',async()=>{
  class AfterNikolausmarkt extends Date { static now(){return Date.parse('2026-11-26T00:00:00Z');} }
  const x=await launch('member','ui@example.test',false,{operator:false,jobs:[]},AfterNikolausmarkt);
- assert.match(x.root.innerHTML,/Abstimmungsphase .* beendet/);
- assert.match(x.root.innerHTML,/data-nav="votes"[^>]*disabled aria-disabled="true"/);
+ assert.match(x.root.innerHTML,/Dein Schülerausweis ist verfügbar/);
+ assert.doesNotMatch(x.root.innerHTML,/data-nav="votes"/);
  await x.click('votes');
  assert.match(x.root.innerHTML,/Dein Zugang ist eingerichtet/);
  await x.click('idcard');
  assert.match(x.document.title,/Schülerausweis/);
- const elevated=await launch('cashier','ui@example.test',false,{operator:false,jobs:[]},AfterNikolausmarkt);
+ const cashier=await launch('cashier','ui@example.test',false,{operator:false,jobs:[]},AfterNikolausmarkt);
+ assert.doesNotMatch(cashier.root.innerHTML,/data-nav="votes"/);
+ const elevated=await launch('admin','ui@example.test',false,{operator:false,jobs:[]},AfterNikolausmarkt);
  assert.doesNotMatch(elevated.root.innerHTML,/sas-preview-locked/);
  await elevated.click('votes');
  assert.match(elevated.document.title,/Abstimmungen/);
@@ -123,14 +126,14 @@ if(process.env.SAS_UI_FIXTURES){
  writeFileSync(dir+'/login.html',shell(x.root.innerHTML));
 }
 
-test('citizen account shows real Bürgerkennung, administrative account shows real email',async()=>{
+test('citizen account displays its current short login ID without exposing the technical alias',async()=>{
  const pupil=await launch('member','a1b2c3d4e5@accounts.schule-als-staat.invalid');
  await pupil.click('settings');
- assert.match(pupil.root.innerHTML,/<strong>Bürgerkennung<\/strong><p>SAS-A1B2C3D4E5<\/p>/);
+ assert.match(pupil.root.innerHTML,/<strong>Bürgerkennung<\/strong><p>SAS-902002<\/p>/);
  assert.doesNotMatch(pupil.root.innerHTML,/a1b2c3d4e5@accounts\.schule-als-staat\.invalid/);
  const admin=await launch('admin','verwaltung@example.test');
  await admin.click('settings');
- assert.match(admin.root.innerHTML,/<strong>E-Mail<\/strong><p>verwaltung@example\.test<\/p>/);
+ assert.match(admin.root.innerHTML,/<strong>Konto<\/strong><p>Verwaltung<\/p>/);
 });
 test('paused ViSA is hidden from login, administration and direct hash routes',async()=>{
  const admin=await launch('admin','verwaltung@example.test',true);

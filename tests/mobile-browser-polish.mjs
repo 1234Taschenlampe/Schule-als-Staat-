@@ -23,7 +23,7 @@ test("UI source has no manual refresh buttons or fake live status",()=>{
 });
 test("mobile stylesheet comes after feature CSS and is bundled",()=>{
  assert.match(html,/viewport-fit=cover/);
- assert.ok(html.lastIndexOf('href="./mobile-ui.css"')>html.lastIndexOf('href="./tutorial.css"'));
+ assert.ok(html.lastIndexOf('href="./mobile-ui.css')>html.lastIndexOf('href="./tutorial.css'));
  assert.match(build,/"mobile-ui\.css"/);
  assert.match(css,/@media \(max-width: 780px\)/);
  assert.match(css,/env\(safe-area-inset-bottom\)/);
@@ -168,7 +168,7 @@ test("cashier finds payment from mobile nav, enters comma amount and shares a co
     created={id:requestId,status:"pending",amount_cents:params.p_amount_cents,note:params.p_note,expires_at:"2099-12-03T11:00:00Z"};
     return ok(requestId);
    }
-   if(name==="lookup_payment_request")return ok({id:requestId,amount_cents:325,note:"Schulbuffet",cashier_name:"Test Schulkiosk"});
+   if(name==="lookup_payment_request")return ok({id:requestId,amount_cents:325,note:"Schulbuffet",cashier_name:"SAS-902002"});
    if(name==="settle_payment_request")return ok({status:"paid"});
    return ok(null);
   }
@@ -180,6 +180,7 @@ test("cashier finds payment from mobile nav, enters comma amount and shares a co
   try{
    await page.locator('.bottom-nav [data-nav="pay"]').click();
    await page.getByRole("button",{name:"QR erstellen"}).click();
+   assert.equal(await page.locator('.bottom-nav [data-nav="pay"]').getAttribute("aria-current"),"location");
    await page.locator("#req-amount").fill("3,255");
    await page.getByRole("button",{name:"Zahlungs-QR erstellen"}).click();
    assert.match(await page.locator("#toast-root").innerText(),/höchstens zwei Nachkommastellen/);
@@ -197,7 +198,7 @@ test("cashier finds payment from mobile nav, enters comma amount and shares a co
    await page.locator("#code").fill(shared);
    await page.getByRole("button",{name:"Zahlung öffnen"}).click();
    await page.locator("#payment-invoice").waitFor();
-   assert.match(await page.locator("#payment-invoice").innerText(),/3,25[\s\S]*Test Schulkiosk/);
+   assert.match(await page.locator("#payment-invoice").innerText(),/3,25[\s\S]*SAS-902002/);
    assert.equal(await page.evaluate(()=>window.__paymentCalls.some(c=>c.name==="settle_payment_request")),false);
    await page.getByRole("button",{name:"Zahlung verbindlich bestätigen"}).click();
    await page.getByRole("heading",{name:"Mein Guthaben",exact:true}).waitFor();
@@ -210,5 +211,26 @@ test("cashier finds payment from mobile nav, enters comma amount and shares a co
    assert.equal(await preview.page.locator("#payment-invoice").count(),0);
    assert.equal(await preview.page.getByRole("button",{name:"QR erstellen"}).count(),0);
   }finally{await preview.context.close();}
+ });
+});
+
+test("operator dock fills the available width with five visible, evenly sized tabs",async()=>{
+ const sdk=mockSdk.replace("operator:false","operator:true");
+ await withBrowser(async(browser,origin)=>{
+  const {context,page}=await openPage(browser,origin,390,true,{sdk});
+  try{
+   const dock=page.locator(".bottom-nav");
+   const tabs=dock.getByRole("button");
+   assert.deepEqual(await tabs.allTextContents(),["Start","Bereiche","Bezahlen","Ausweis","Profil"]);
+   const rects=await tabs.evaluateAll(items=>items.map(b=>b.getBoundingClientRect().toJSON()));
+   assert.equal(rects.length,5);
+   for(const rect of rects)assert.ok(rect.width>=60&&rect.height>=44);
+   assert.ok(Math.max(...rects.map(r=>r.width))-Math.min(...rects.map(r=>r.width))<1);
+   const whole=await dock.boundingBox();
+   assert.ok(rects[0].x-whole.x<=10&&whole.x+whole.width-rects[4].right<=10);
+   await dock.getByRole("button",{name:"Bezahlen"}).click();
+   await page.getByRole("heading",{name:"Bezahlen",exact:true}).waitFor();
+   assert.equal(await dock.getByRole("button",{name:"Bezahlen"}).getAttribute("aria-current"),"page");
+  }finally{await context.close();}
  });
 });
