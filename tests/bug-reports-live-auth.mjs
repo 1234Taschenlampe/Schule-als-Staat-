@@ -106,7 +106,8 @@ test("isolated Chromium uses real Supabase Auth sessions and PostgREST for two r
     const authEnv = {PATH:process.env.PATH,PORT:authPort,API_EXTERNAL_URL:authOrigin,
       GOTRUE_API_HOST:"127.0.0.1",GOTRUE_SITE_URL:authOrigin,GOTRUE_DB_DRIVER:"postgres",
       DATABASE_URL:uri(fixture,fixturePassword)+"?sslmode=disable&search_path=auth%2Cpublic",DB_NAMESPACE:"auth",
-      GOTRUE_JWT_SECRET:secret,GOTRUE_JWT_AUD:"authenticated",GOTRUE_JWT_ADMIN_ROLES:"service_role",
+      GOTRUE_JWT_SECRET:secret,GOTRUE_JWT_AUD:"authenticated",GOTRUE_JWT_DEFAULT_GROUP_NAME:"authenticated",
+      GOTRUE_JWT_ADMIN_ROLES:"service_role",
       GOTRUE_EXTERNAL_EMAIL_ENABLED:"true",GOTRUE_DISABLE_SIGNUP:"true",GOTRUE_MAILER_AUTOCONFIRM:"true",GOTRUE_LOG_LEVEL:"error"};
     execFileSync(authBin,["migrate"],{cwd:dirname(authBin),env:authEnv,timeout:12000});
     start(authBin,["serve"],authEnv);
