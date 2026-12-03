@@ -207,7 +207,8 @@
         const issue = input("input", "issue", 0, 10);
         issue.inputMode = "numeric";
         issue.pattern = "[0-9]{1,10}";
-        issue.value = issueNumber(row.github_issue) ?? "";
+        let currentIssue = issueNumber(row.github_issue);
+        issue.value = currentIssue ?? "";
         const save = button("Bearbeitungsstand speichern", "submit");
         const result = statusLine();
         update.append(field("Status", status), field("GitHub-Issue-Nummer (optional)", issue), save, result);
@@ -223,16 +224,23 @@
             feedback(result, "Wähle einen Status und gib höchstens eine gültige GitHub-Issue-Nummer an.");
             return;
           }
+          const newIssue = issueId === currentIssue ? null : issueId;
+          if (newIssue && !["confirmed","in_progress","resolved"].includes(status.value)) {
+            feedback(result, "Verknüpfe ein neues GitHub-Issue erst nach Bestätigung des Fehlers.");
+            return;
+          }
           saving = true;
           status.disabled = issue.disabled = save.disabled = true;
           feedback(result, "Bearbeitungsstand wird gespeichert …");
           try {
             await rpc("admin_update_bug_report_status", {
-              p_report_id: row.id, p_status: status.value, p_github_issue: issueId
+              p_report_id: row.id, p_status: status.value, p_github_issue: newIssue
             });
             if (live(update) && queueVersion === version) {
               linkSlot.replaceChildren();
-              const updatedLink = issueLink(doc, issueId);
+              currentIssue = newIssue ?? currentIssue;
+              issue.value = currentIssue ?? "";
+              const updatedLink = issueLink(doc, currentIssue);
               if (updatedLink) linkSlot.append(updatedLink);
               feedback(result, "Bearbeitungsstand gespeichert.");
             }

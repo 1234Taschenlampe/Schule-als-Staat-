@@ -82,9 +82,15 @@ function browserFixture() {
     expect(adminCalls[1][0] === "admin_update_bug_report_status" &&
       adminCalls[1][1].p_status === "confirmed" && adminCalls[1][1].p_github_issue === 66, "confirmed update payload");
     expect(update.textContent.includes("gespeichert"), "state update feedback");
+    update.querySelector("select").value = "rejected";
+    submit(update);
+    await delay();
+    expect(adminCalls[2][1].p_status === "rejected" && adminCalls[2][1].p_github_issue === null,
+      "closing a report must not resent the existing issue as a new association");
+    expect(admin.querySelector("article a").href.endsWith("/issues/66"), "existing link remains");
     Array.from(admin.querySelectorAll("button")).find(el => el.textContent === "Weitere Meldungen").click();
     await delay();
-    expect(adminCalls[2][1].p_before_id === rows.at(-1).id && adminCalls[2][1].p_before === rows.at(-1).created_at, "stable cursor");
+    expect(adminCalls[3][1].p_before_id === rows.at(-1).id && adminCalls[3][1].p_before === rows.at(-1).created_at, "stable cursor");
     dispose();
     expect(host.children.length === 0, "logout/route change detaches admin report data");
 
