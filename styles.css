@@ -42,3 +42,76 @@
 .sas-password-toggle .sas-eye-closed{display:none}
 .sas-password-toggle[aria-pressed="true"] .sas-eye-closed{display:block}
 .sas-password-toggle[aria-pressed="true"] .sas-eye-open{display:none}
+
+#sas-support-slip { overflow-wrap: anywhere; }
+#sas-support-secret { display: block; font-family: ui-monospace, monospace; }
+@media print {
+  body:has(#sas-support-slip) * { visibility: hidden; }
+  body #sas-support-slip, body #sas-support-slip * { visibility: visible; }
+  body #sas-support-slip {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    margin: 0;
+    padding: 12mm;
+    border: 0;
+    background: white;
+    color: black;
+    box-shadow: none;
+  }
+}
+
+/* Admin-only six-digit citizen lookup: tap-friendly, responsive ID suggestions. */
+.sas-support-suggestions{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:9px;margin-top:10px;max-width:760px}
+.sas-support-suggestion{min-height:48px;border:1px solid #d2dbea;border-radius:11px;background:#f7f9fd;color:#17385d;font-size:16px;line-height:1.2;font-variant-numeric:tabular-nums;font-weight:650;letter-spacing:.7px;padding:12px 8px;text-align:center;touch-action:manipulation}
+.sas-support-suggestion:hover{border-color:var(--accent);background:#ecf3ff}
+.sas-support-suggestion:focus-visible{outline:3px solid #8ab7f7;outline-offset:2px}
+@media(max-width:480px){.sas-support-suggestions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+/* Roth Vegas portal: a restrained blue/ink palette with clear payment hierarchy. */
+:root{--ink:#17263a;--muted:#506179;--border:#dce4ef;--canvas:#f3f5f9;--accent:#285a91;--accent-hover:#1b4878;--shadow:0 6px 18px #17263a07;background:var(--canvas)}
+body{color:var(--ink)}
+.welcome-left{background:#182b44;color:#fff;isolation:isolate;position:relative;overflow:hidden}
+.welcome-left::after{content:"";position:absolute;z-index:-1;inset:auto -12% -47% auto;width:min(78vw,720px);aspect-ratio:1;border:1px solid #ffffff24;border-radius:50%;box-shadow:0 0 0 40px #ffffff0a,0 0 0 88px #ffffff08;pointer-events:none}
+.welcome-left .eyebrow,.welcome-left .small,.welcome-left .welcome-sub,.welcome-left .brand-sub,.welcome-left .project-social{color:#d5e4f6}
+.welcome-left .brand-name{color:#fff}.welcome-hero span{color:#9ed1ff}
+.welcome-side .page-heading:has(h1){margin-bottom:20px}.login-box .page-heading .lead{margin-bottom:0}
+.sidebar{background:#fafbfd}.sidebar .brand-sub{font-size:12px}
+.nav-button.active{background:#e6effb;color:#22598d}.topbar{background:#fff}
+.content .page-heading .eyebrow{color:#235889}.content .page-heading .lead{line-height:1.55}
+.overview-grid .overview-card.balance-card,.wallet-hero,.overview-grid .preview-idcard{background:#182b44;border-color:#182b44;color:#fff}
+.overview-grid .overview-card.balance-card .stat-label,.overview-grid .overview-card.balance-card .stat-caption,.wallet-hero .stat-label,.wallet-hero .stat-caption,.preview-idcard .details{color:#d5e4f6}
+.balance-card .module-icon,.wallet-hero .module-icon,.preview-idcard .module-icon{color:#d9ecff;background:#2e4664}
+.balance-card .pill,.preview-idcard .pill{color:#d9ecff;background:#2e4664}
+.overview-grid .preview-idcard{order:-1}
+.wallet-hero-content .module-icon{margin-bottom:16px}
+.wallet-hero .stat-value,.balance-card .stat-value{font-size:clamp(28px,5vw,43px)}
+.payment-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.payment-shortcuts .btn{min-height:44px;min-width:0}
+.balance-card .payment-shortcuts .primary,.wallet-hero .payment-shortcuts .primary,.preview-idcard .btn{background:#eaf4ff;color:#183a60;border-color:#eaf4ff}
+.balance-card .payment-shortcuts .primary:hover,.wallet-hero .payment-shortcuts .primary:hover,.preview-idcard .btn:hover{background:#fff}
+.btn.pay-secondary{background:#eef4fc;color:#204e7c;border:1px solid #ccdaec}
+.btn.pay-secondary:hover{background:#e2edfa}
+.balance-card .btn.pay-secondary,.wallet-hero .btn.pay-secondary{background:#283f5b;color:#f1f7ff;border-color:#57728f}
+.balance-card .btn.pay-secondary:hover,.wallet-hero .btn.pay-secondary:hover{background:#355879}
+.payment-grid{align-items:start}
+.payment-next{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:16px}
+.payment-next .details{margin:6px 0 0}
+.scanner-idle{min-height:150px;display:grid;place-content:center;justify-items:center;gap:10px;color:#516681;font-size:13px}
+.scanner-idle svg{height:34px;width:34px;color:#2a598b}
+.payment-grid .reader{min-height:150px}
+.scan-actions .btn{min-height:44px}
+.payment-invoice,.payment-request-result{max-width:740px;scroll-margin-top:82px;margin-bottom:16px}
+.payment-request-result{max-width:none}
+.payment-invoice .details,.payment-request-result .details{margin:12px 0}
+.payment-invoice .fancy-number,.payment-request-result .fancy-number{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.payment-invoice .confirm-line{padding:10px 0;border-bottom:1px solid var(--border);margin:7px 0;align-items:baseline}
+.payment-invoice .confirm-line b{text-align:right;overflow-wrap:anywhere}
+.payment-request-result .code-panel{background:#eef3f9;padding:14px}
+.payment-request-result #qr-output{margin:0;min-height:0}
+.payment-link{font-size:16px;margin-top:6px}
+.cash-disclosure summary{min-height:44px;display:list-item;padding:10px 0;font-weight:650;cursor:pointer}
+.cash-disclosure[open] summary{margin-bottom:8px}
+.shop-payment-result{margin:16px 0;padding:16px;border:1px solid var(--border);border-radius:14px;background:#eef4fc}
+.shop-payment-result .code-panel{width:fit-content;max-width:100%;margin:12px 0;padding:8px;background:#fff}
+.shop-payment-result .code-panel img,.shop-payment-result .code-panel canvas{max-width:100%;height:auto}
+.shop-payment-result input{width:100%;margin:6px 0 10px}

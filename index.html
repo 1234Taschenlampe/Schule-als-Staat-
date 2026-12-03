@@ -5,41 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="Projektportal Schule als Staat: Ausweise, Veranstaltungen, Raumverwaltung und Abstimmungen.">
-  <title>Schule als Staat · Schulportal</title>
+  <meta name="description" content="Roth Vegas, das Projektportal für Schule als Staat: Ausweise, Veranstaltungen, Raumverwaltung und Abstimmungen.">
+  <title>Roth Vegas · Schule als Staat</title>
   <meta property="og:type" content="website">
   <meta property="og:locale" content="de_DE">
-  <meta property="og:title" content="Schule als Staat · Schulportal">
+  <meta property="og:title" content="Roth Vegas · Schule als Staat">
   <meta property="og:description" content="Projektportal für Ausweise, Guthaben, Raumverwaltung und Abstimmungen.">
   <meta name="format-detection" content="telephone=no">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://wdebwgcferieedkpqbvk.supabase.co" crossorigin>
-  <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./features.css">
+  <link rel="stylesheet" href="./styles.css?v=20261202-mobile-tour">
+  <link rel="stylesheet" href="./features.css?v=20261202-roth-vegas">
   <link rel="stylesheet" href="./physical-card-shop.css?v=20261104-two-colour-touch">
   <link rel="stylesheet" href="./flag-voting.css">
-  <link rel="stylesheet" href="./brand-emblem.css">
+  <link rel="stylesheet" href="./brand-emblem.css?v=20261202-roth-vegas">
   <link rel="stylesheet" href="./shop-plan.css">
-  <link rel="stylesheet" href="./tutorial.css">
-  <link rel="stylesheet" href="./mobile-ui.css">
+  <link rel="stylesheet" href="./tutorial.css?v=20261202-mobile-tour">
+  <link rel="stylesheet" href="./mobile-ui.css?v=20261202-mobile-tour">
   <link rel="stylesheet" href="./portal-extras.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script defer src="./config.js"></script>
-  <script defer src="./features.js?v=20261110-android-apk-direct"></script>
+  <script defer src="./features.js?v=20261202-card-access"></script>
   <script defer src="./physical-card-shop.js?v=20261106-copy-review"></script>
   <script defer src="./roles.js"></script>
   <script defer src="./attendance.js"></script>
-  <script defer src="./tutorial.js"></script>
+  <script defer src="./tutorial.js?v=20261202-roth-vegas"></script>
   <script defer src="./work-hours.js"></script>
-  <script defer src="./shop-management.js"></script>
+  <script defer src="./sale-retry.js"></script>
+  <script defer src="./shop-management.js?v=20261203-integrated"></script>
   <script defer src="./shop-plan.js"></script>
   <script defer src="./admin-credit.js"></script>
   <script defer src="./portal-extras.js?v=20261106-visa-paused"></script>
   <script defer src="./flag-voting.js?v=20261109-colour-fix"></script>
-  <script defer src="./app.js?v=20261106-visa-paused"></script>
+  <script defer src="./app.js?v=20261203-integrated"></script>
   <style>
     /* Normal document footer: only visible when scrolling to the page end. */
     #app{min-height:100dvh}
@@ -72,14 +73,27 @@
     .sas-legal-check{display:flex;align-items:flex-start;gap:12px;padding:12px 0;line-height:1.45;cursor:pointer}
     .sas-legal-check input{width:20px;height:20px;flex:0 0 20px;margin:1px 0 0;accent-color:#214b84}
     .sas-legal-check + .sas-legal-check{border-top:1px solid #edf0f3}
+    /* Connection feedback is visible only while the portal is starting or signing in. */
+    .boot.sas-connection{min-height:100vh;min-height:100dvh;padding:24px;display:grid;place-items:center;background:#f5f5f7;color:#1d1d1f}
+    .sas-connection-inner{width:min(100%,360px);text-align:left}
+    .sas-connection-inner h1{font-size:clamp(28px,6vw,36px);letter-spacing:-.8px;margin:18px 0 10px}
+    .sas-connection-inner p{font-size:15px;line-height:1.55;color:#535963;margin:0 0 18px}
+    .sas-connection-track{height:4px;background:#dce4ef;border-radius:4px;overflow:hidden;margin:22px 0}
+    .sas-connection-track span{display:block;width:35%;height:100%;background:#1769e0;border-radius:4px;animation:sas-connection-sweep 1.6s ease-in-out infinite alternate}
+    @keyframes sas-connection-sweep{from{transform:translateX(0)}to{transform:translateX(185%)}}
+    .sas-connection-retry{display:inline-flex;align-items:center;min-height:44px;font-size:13px;color:#1458bd;text-underline-offset:3px}
+    .sas-connection-sound{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;font-size:13px;color:#535963}
+    .sas-connection-sound input{width:18px;height:18px;accent-color:#1769e0;flex-shrink:0}
+    .sas-login-status{font-size:13px;line-height:1.5;color:#535963;margin:10px 0 0}
+    @media(prefers-reduced-motion:reduce){.sas-connection-track span{animation:none;transform:translateX(90%)}}
   </style>
 </head>
 <body>
-  <div id="app" aria-live="off"><div class="boot">Schule als Staat wird geladen …</div></div>
+  <div id="app" aria-live="off"><div class="boot sas-connection"><section class="sas-connection-inner" aria-label="Portalstart"><div class="brand-mark" aria-hidden="true">S/S</div><h1>Roth Vegas</h1><p id="sas-boot-status" role="status">Portaldateien werden geladen …</p><div class="sas-connection-track" aria-hidden="true"><span></span></div><a class="sas-connection-retry" href="">Seite neu laden</a><noscript><p>Für die Anmeldung muss JavaScript aktiviert sein.</p></noscript></section></div></div>
   <div id="toast-root" aria-live="polite" aria-atomic="true"></div>
   <footer class="sas-site-footer" aria-label="Rechtliche Informationen">
     <div class="sas-site-footer-inner">
-      <p class="sas-site-footer-title">Schule als Staat</p>
+      <p class="sas-site-footer-title">Roth Vegas · Schule als Staat</p>
       <nav aria-label="Datenschutz und Nutzungsregeln">
         <a href="/datenschutz.html">Datenschutzhinweise</a>
         <a href="/nutzungsregeln.html">Nutzungsregeln</a>
