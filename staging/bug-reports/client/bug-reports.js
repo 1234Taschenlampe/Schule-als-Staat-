@@ -332,6 +332,7 @@
         });
         const update = create("form", "", "sas-form");
         const status = select(statuses, row.status);
+        status.setAttribute("aria-label", "Status");
         const issue = input("input", "issue", 0, 10);
         issue.inputMode = "numeric";
         issue.pattern = "[0-9]{1,10}";
