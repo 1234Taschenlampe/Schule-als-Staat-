@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Roth Vegas</string>
+    <string name="portal_project">Bürgerportal · Schule als Staat</string>
+    <string name="portal_loading">Das Bürgerportal wird geladen.</string>
+    <string name="portal_unreachable">Das Bürgerportal ist gerade nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.</string>
+    <string name="portal_server_unavailable">Das Bürgerportal konnte nicht geladen werden. Versuche es in einem Moment erneut.</string>
+    <string name="portal_secure_connection_failed">Die sichere Verbindung konnte nicht hergestellt werden. Das Bürgerportal wurde nicht geöffnet.</string>
+    <string name="portal_retry">Erneut versuchen</string>
+    <string name="portal_choose_qr_image">QR-Bild auswählen</string>
+    <string name="portal_no_handler">Keine passende App für diesen Link gefunden.</string>
+    <color name="portal_canvas">#F3F5F9</color>
+    <color name="portal_ink">#182B44</color>
+    <color name="portal_muted">#4D5B6E</color>
+    <color name="portal_accent">#285A91</color>
+    <style name="PortalTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/portal_canvas</item>
+        <item name="android:colorAccent">@color/portal_accent</item>
+        <item name="android:statusBarColor">@color/portal_canvas</item>
+        <item name="android:navigationBarColor">@color/portal_canvas</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

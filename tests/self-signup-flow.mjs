@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 const src=readFileSync(new URL("../app.js",import.meta.url),"utf8");
 async function scenario(loginInput, password='1234567', expected=null){
   const handlers={};
-  const root={innerHTML:"",addEventListener:(name,fn)=>handlers[name]=fn};
+  const root={innerHTML:"",querySelector:()=>null,addEventListener:(name,fn)=>handlers[name]=fn};
   const errorTexts=[];
   const toasts={appendChild(el){errorTexts.push(el.textContent);},querySelectorAll(){return []}};
   const calls=[];
@@ -36,7 +36,7 @@ async function scenario(loginInput, password='1234567', expected=null){
   };
   vm.runInNewContext(src,sandbox);
   for(let i=0;i<20;i++)await Promise.resolve();
-  assert.match(root.innerHTML,/Bürgerkennung oder Verwaltungs-E-Mail/);
+  assert.match(root.innerHTML,/Verwaltungskonten können hier ihre E-Mail-Adresse eingeben/);
   assert.doesNotMatch(root.innerHTML,/<form id="signup-form"/);
   const button={disabled:false,isConnected:true};
   handlers.submit({preventDefault(){},target:{

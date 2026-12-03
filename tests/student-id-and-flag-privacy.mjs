@@ -3,14 +3,16 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
 
-test("verified student ID and gallery render the user's decrypted name before the pseudonym",()=>{
+test("student ID and gallery prefer the citizen account label rather than requesting decrypted names",()=>{
  const app=read("app.js"),features=read("features.js");
- assert.match(app,/my_secure_school_name/);
- assert.match(app,/if\(typeof secureName===\x27string\x27&&secureName\.trim\(\)\)state\.profile\.display_name=secureName\.trim\(\)/);
- assert.match(features,/name=ctx\.profile\.display_name\|\|c\?\.display_name/);
- assert.match(features,/escapeHtml\(ctx\.profile\.display_name\|\|data\[0\]\?\.display_name/);
- assert.match(features,/identityLocked=ctx\.profile\.role!=="admin"/);
- assert.match(features,/api\.from\('student_cards'\)\.select\('\*'\)\.eq\('user_id',u\)\.limit\(1\)/);
+ assert.doesNotMatch(app,/my_secure_school_name/);
+ assert.match(app,/state\.profile\.display_name=alias\.value/);
+ assert.match(app,/var shortId=await rpc\("my_short_login_id",\{\}\)/);
+ assert.match(features,/name=cardAccountLabel\(\)/);
+ assert.match(features,/escapeHtml\(cardAccountLabel\(\)\)/);
+ assert.match(features,/api\.from\('student_cards'\)\.select\('design'\)\.eq\('user_id',u\)\.limit\(1\)/);
+ assert.doesNotMatch(features,/student_cards'\)\.select\('\*'\)|input\("Name auf der Karte"|input\("Klasse","class_label"/);
+ assert.match(features,/api\.from\('student_cards'\)\.update\(values\)\.eq\('user_id',userId\)/);
 });
 
 test("voting gallery does not fetch author identity, even using untrusted client options",()=>{
