@@ -42,13 +42,13 @@ jobs:
             <meta name="robots" content="noindex,follow">
             <meta http-equiv="refresh" content="0;url=https://schule-als-staat.schule-als-staat-jfe.workers.dev/">
             <link rel="canonical" href="https://schule-als-staat.schule-als-staat-jfe.workers.dev/">
-            <title>Schule als Staat – Neue Adresse</title>
+            <title>Roth Vegas – Neue Adresse</title>
             <script>
               location.replace("https://schule-als-staat.schule-als-staat-jfe.workers.dev/"+location.search+location.hash);
             </script>
           </head>
           <body><p>Du wirst zur offiziellen Seite weitergeleitet:
-            <a href="https://schule-als-staat.schule-als-staat-jfe.workers.dev/">Schule als Staat öffnen</a>.</p></body>
+            <a href="https://schule-als-staat.schule-als-staat-jfe.workers.dev/">Roth Vegas öffnen</a>.</p></body>
           </html>
           HTML
           touch _site/.nojekyll

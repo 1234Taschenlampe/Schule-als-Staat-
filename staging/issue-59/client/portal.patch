@@ -1,0 +1,169 @@
+diff --git a/app.js b/app.js
+index f3ad977..22e5abf 100644
+--- a/app.js
++++ b/app.js
+@@ -47,6 +47,17 @@
+   }
+   function cashFmt(v){return new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(v||0)/100)+" "+esc(units);}
+   function time(v){return new Intl.DateTimeFormat("de-DE",{dateStyle:"medium",timeStyle:"short"}).format(new Date(v));}
++  function cashRetryState(){
++    try{return window.SAS_SALE_RETRY.has(state.user.id,"cash")?"pending":"ready";}
++    catch(_){return "blocked";}
++  }
++  function updateCashRetry(form){
++    var status=cashRetryState();
++    var button=form.querySelector("button[type=submit]"), note=form.querySelector("#cash-retry-note");
++    button.textContent=status==="pending"?"Erneut versuchen":"Bargeldumsatz buchen";
++    button.disabled=status==="blocked";
++    note.textContent=status==="pending"?"Buchung unbestätigt. Gib denselben Betrag und dieselbe Beschreibung ein.":status==="blocked"?"Buchungen sind hier nicht verfügbar.":"";
++  }
+   function adminOrCashier(){return state.profile&&["admin","cashier"].includes(state.profile.role);}
+   function roleLabel(){if(state.profile&&state.profile.role==="admin")return "Administration";if(state.schoolRoles?.operator)return "Operator";return {cashier:"Kassenpersonal",member:"Mitglied"}[state.profile&&state.profile.role]||"Mitglied";}
+   function showToast(message,isError){
+@@ -455,7 +466,7 @@
+     return header("KASSE","Zahlung anfordern","Erstelle einen QR-Code mit Betrag. Du kannst denselben Zahlungslink auch kopieren.")+
+       activeCard()+'<div class="grid two payment-grid"><section class="card"><div class="card-header"><h2>'+(state.active?"Neuen QR-Code erstellen":"QR-Code erstellen")+'</h2><span class="module-icon">'+icon("register")+'</span></div>'+
+       '<form id="request-form"><div class="form-group"><label for="req-amount">Betrag in '+esc(units)+'</label><input class="field" name="amount" id="req-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"></div><div class="form-group"><label for="req-note">Beschreibung (optional)</label><input class="field" name="note" id="req-note" maxlength="140" placeholder="z. B. Mittagessen"></div><button type="submit" class="btn primary full">Zahlungs-QR erstellen</button></form><p class="field-help">Das Guthaben wird erst nach Bestätigung durch den Kunden umgebucht.</p></section>'+
+-      '<section class="card"><details class="cash-disclosure"><summary>Bargeld erfassen</summary><p class="details">Barverkäufe werden getrennt erfasst und ändern kein digitales Guthaben.</p><form id="cash-form"><div class="form-group"><label for="cash-amount">Erhaltener Bargeldbetrag in '+esc(units)+'</label><input class="field" name="amount" id="cash-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"></div><div class="form-group"><label for="cash-note">Beschreibung (optional)</label><input class="field" name="note" id="cash-note" maxlength="140" placeholder="z. B. Getränk"></div><button type="submit" class="btn pay-secondary full">Bargeldumsatz buchen</button></form></details></section></div>';
++      '<section class="card"><details class="cash-disclosure"><summary>Bargeld erfassen</summary><p class="details">Barverkäufe werden getrennt erfasst und ändern kein digitales Guthaben.</p><form id="cash-form"><div class="form-group"><label for="cash-amount">Erhaltener Bargeldbetrag in '+esc(units)+'</label><input class="field" name="amount" id="cash-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"></div><div class="form-group"><label for="cash-note">Beschreibung (optional)</label><input class="field" name="note" id="cash-note" maxlength="140" placeholder="z. B. Getränk"></div><p id="cash-retry-note" class="details" role="status">'+(cashRetryState()==="pending"?"Buchung unbestätigt. Gib denselben Betrag und dieselbe Beschreibung ein.":cashRetryState()==="blocked"?"Buchungen sind hier nicht verfügbar.":"")+'</p><button type="submit" class="btn pay-secondary full" '+(cashRetryState()==="blocked"?"disabled":"")+'>'+(cashRetryState()==="pending"?"Erneut versuchen":"Bargeldumsatz buchen")+'</button></form></details></section></div>';
+   }
+   function renderQRCode(){
+     var node=document.getElementById("qr-output");
+@@ -1025,10 +1036,20 @@
+       }
+       if(form.id==="cash-form"){
+         if(!adminOrCashier())throw Error("Keine Kassenberechtigung");
+-        await rpc("record_cash_sale",{p_amount_cents:amount(data.get("amount")),p_note:String(data.get("note")||"").slice(0,140)});
+-        await fetchData();render();showToast("Bargeldumsatz gebucht.");
++        if(!window.SAS_SALE_RETRY)throw Error("Buchungen sind hier nicht verfügbar.");
++        var saleActor=state.user.id;
++        var saleRpc=function(name,args){
++          if(state.user?.id!==saleActor)throw Error("Anmeldung geändert.");
++          return rpc(name,args);
++        };
++        await window.SAS_SALE_RETRY.submit(saleRpc,saleActor,"cash",{p_amount_cents:amount(data.get("amount")),p_note:String(data.get("note")||"").slice(0,140)});
++        form.reset();updateCashRetry(form);
++        try{await fetchData();render();}catch(_){/* Die bestätigte Buchung bleibt erfolgreich. */}
++        showToast("Bargeldumsatz gebucht.");
+       }
+-    }catch(e){if(form.id==="password-login-form")connectionStatus("");fail(e);}finally{state.busy=false;if(submit&&submit.isConnected)submit.disabled=false;}
++    }catch(e){if(form.id==="password-login-form")connectionStatus("");fail(e);}finally{state.busy=false;if(submit&&submit.isConnected)submit.disabled=false;
++      if(form.id==="cash-form"&&form.isConnected)updateCashRetry(form);
++    }
+   }
+   root.addEventListener("click",function(e){
+     var visibilityButton=e.target.closest("[data-password-toggle]");
+diff --git a/index.html b/index.html
+index 5a79f82..fa36f28 100644
+--- a/index.html
++++ b/index.html
+@@ -34,7 +34,8 @@
+   <script defer src="./attendance.js"></script>
+   <script defer src="./tutorial.js?v=20261202-portal-copy"></script>
+   <script defer src="./work-hours.js"></script>
+-  <script defer src="./shop-management.js?v=20261202-mobile-tour"></script>
++  <script defer src="./sale-retry.js"></script>
++  <script defer src="./shop-management.js?v=issue59-staging"></script>
+   <script defer src="./shop-plan.js"></script>
+   <script defer src="./admin-credit.js"></script>
+   <script defer src="./portal-extras.js?v=20261106-visa-paused"></script>
+diff --git a/scripts/build-static.sh b/scripts/build-static.sh
+index da59a46..17d621f 100644
+--- a/scripts/build-static.sh
++++ b/scripts/build-static.sh
+@@ -3,7 +3,7 @@ set -eu
+ cd "$(dirname "$0")/.."
+ rm -rf _site
+ mkdir -p _site
+-cp index.html app.js nfc-payment.js visa-vorort.html visa-vorort.js visa-vorort.css config.js styles.css features.js features.css physical-card-shop.css physical-card-shop.js roles.js attendance.js tutorial.js tutorial.css work-hours.js shop-management.js admin-credit.js brand-emblem.css public-visa.js public-visa.css shop-plan.js shop-plan.css mobile-ui.css portal-extras.js portal-extras.css flag-voting.js flag-voting.css _site/
++cp index.html app.js sale-retry.js nfc-payment.js visa-vorort.html visa-vorort.js visa-vorort.css config.js styles.css features.js features.css physical-card-shop.css physical-card-shop.js roles.js attendance.js tutorial.js tutorial.css work-hours.js shop-management.js admin-credit.js brand-emblem.css public-visa.js public-visa.css shop-plan.js shop-plan.css mobile-ui.css portal-extras.js portal-extras.css flag-voting.js flag-voting.css _site/
+ # The old V3 prototype remains archived in GitHub but is NOT deployed.
+ mkdir -p _site/assets/flags
+ cp assets/flags/entwurf-*.webp _site/assets/flags/
+diff --git a/scripts/build-worker.mjs b/scripts/build-worker.mjs
+index ae8fc4a..7761e7b 100644
+--- a/scripts/build-worker.mjs
++++ b/scripts/build-worker.mjs
+@@ -12,7 +12,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+ const names = [
+   "index.html", "datenschutz.html", "nutzungsregeln.html", "styles.css", "features.css", "physical-card-shop.css", "tutorial.css",
+   "brand-emblem.css", "public-visa.css", "shop-plan.css", "portal-extras.css", "flag-voting.css", "flag-voting.js",
+-  "app.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css", "features.js", "physical-card-shop.js", "roles.js", "attendance.js", "tutorial.js",
++  "app.js","sale-retry.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css", "features.js", "physical-card-shop.js", "roles.js", "attendance.js", "tutorial.js",
+   "config.js", "work-hours.js", "shop-management.js",
+   "admin-credit.js", "public-visa.js", "shop-plan.js", "mobile-ui.css", "portal-extras.js"
+ ];
+diff --git a/shop-management.js b/shop-management.js
+index b068609..f688de3 100644
+--- a/shop-management.js
++++ b/shop-management.js
+@@ -1,5 +1,6 @@
+ (function(){"use strict";
+-let host,api,selected=null,cart=new Map(),shops=[],activePayment=null;
++let host,api,actor,selected=null,cart=new Map(),shops=[],activePayment=null;
++let checkoutBusy=false;
+ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const money=n=>new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n||0)/100);
+ const cents=x=>{const n=Number(String(x).replace(",","."));if(!Number.isFinite(n)||n<0||n>10000)throw Error("Ungültiger Betrag.");return Math.round(n*100);};
+@@ -23,10 +24,14 @@ function drawPayment(target,requestId){
+   return panel;
+ }
+ function draw(){const d=selected,p=d.products||[],sales=d.sales||[];const total=[...cart].reduce((sum,[id,q])=>sum+q*(p.find(x=>x.id===id)?.price_cents||0),0);
++let pending=null,blocked=false;
++try{pending=window.SAS_SALE_RETRY.shop(actor);}catch(_){blocked=true;}
++const ownPending=pending?.p_shop_id===d.shop.id;
++const cartLocked=!!pending||blocked;
+ const totalUnits=p.reduce((sum,x)=>sum+Number(x.stock||0),0);
+ const warningItems=p.filter(x=>Number(x.stock||0)<=5);
+ const summary='<section class="sas-panel sas-stock-summary" aria-label="Inventurübersicht"><h2>Inventur auf einen Blick</h2><div class="sas-stock-stats"><div><strong>'+p.length+'</strong><span>Artikel</span></div><div><strong>'+totalUnits+'</strong><span>Stück auf Lager</span></div><div><strong>'+warningItems.length+'</strong><span>Bestand ≤ 5</span></div></div><button type="button" class="sas-btn soft" id="shop-export">Inventurliste als CSV speichern</button><p class="sas-note">Die Liste enthält nur die Artikel dieses Geschäfts. Lagerbestände werden serverseitig gespeichert.</p></section>';
+-host.innerHTML='<div class="sas-space"><div class="sas-heading"><h1>'+esc(d.shop.name)+'</h1><p>Raum: '+esc(d.shop.floor_label||"Nicht angegeben")+'</p></div>'+summary+'<section class="sas-panel"><button type="button" class="sas-btn soft" id="shop-back">Andere Geschäfte</button><h2>Artikelbestand</h2><div class="sas-list">'+p.map(x=>'<div class="sas-item"><strong>'+esc(x.name)+'</strong> · '+money(x.price_cents)+' · Lager: '+x.stock+(x.stock<=5?' <span class="sas-stock-low">Bestand prüfen</span>':'')+'<div><button type="button" class="sas-btn soft" data-edit="'+esc(x.id)+'">Bestand / Preis bearbeiten</button> <button type="button" class="sas-btn primary" data-add="'+esc(x.id)+'" '+(x.stock<1?"disabled":"")+'>In Warenkorb</button></div></div>').join("")+'</div><form id="shop-product" class="sas-form"><h3>Artikel hinzufügen / bearbeiten</h3><input type="hidden" name="id"><label class="sas-field"><span>Artikelname</span><input name="name" maxlength="100" required minlength="2"></label><label class="sas-field"><span>Preis</span><input name="price" type="number" min="0" max="10000" step="0.01" required></label><label class="sas-field"><span>Bestand (Inventur)</span><input name="stock" type="number" min="0" max="1000000" step="1" required></label><button type="submit" class="sas-btn primary">Artikel speichern</button></form></section><section class="sas-panel"><h2>Warenkorb · '+money(total)+'</h2><div class="sas-list">'+[...cart].map(([id,q])=>{const item=p.find(x=>x.id===id);return '<div class="sas-item">'+esc(item?.name||id)+' · '+q+' × '+money(item?.price_cents||0)+' <button type="button" class="sas-btn soft" data-remove="'+esc(id)+'">Entfernen</button></div>';}).join("")+'</div><button type="button" id="shop-cash" class="sas-btn primary" '+(total<1?"disabled":"")+'>Barverkauf erfassen</button> <button type="button" id="shop-qr" class="sas-btn primary" '+(total<1?"disabled":"")+'>QR-Zahlung erstellen</button><div id="shop-pay-link"></div><p class="sas-note">Bei Barzahlung wird der Verkauf sofort mit Artikeln gebucht. Bei QR-Zahlung erst nach Freigabe durch den Käufer.</p></section><section class="sas-panel"><h2>Verkäufe & Steuern</h2><p class="sas-note">Steuer: '+(d.tax?.enabled?(d.tax.rate_basis_points/100)+' % im Preis enthalten':'Noch nicht festgelegt / deaktiviert')+'</p><div class="sas-list">'+sales.map(s=>'<div class="sas-item">'+esc(new Date(s.created_at).toLocaleString("de-DE"))+' · '+esc(s.method==="cash"?"Bar":"QR")+' · '+money(s.amount_cents)+' · '+esc(s.status)+(s.tax_cents?' · Steueranteil '+money(s.tax_cents):'')+'</div>').join("")+'</div></section><p id="shop-message" class="sas-feedback" role="status"></p></div>';
++host.innerHTML='<div class="sas-space"><div class="sas-heading"><h1>'+esc(d.shop.name)+'</h1><p>Raum: '+esc(d.shop.floor_label||"Nicht angegeben")+'</p></div>'+summary+'<section class="sas-panel"><button type="button" class="sas-btn soft" id="shop-back">Andere Geschäfte</button><h2>Artikelbestand</h2><div class="sas-list">'+p.map(x=>'<div class="sas-item"><strong>'+esc(x.name)+'</strong> · '+money(x.price_cents)+' · Lager: '+x.stock+(x.stock<=5?' <span class="sas-stock-low">Bestand prüfen</span>':'')+'<div><button type="button" class="sas-btn soft" data-edit="'+esc(x.id)+'">Bestand / Preis bearbeiten</button> <button type="button" class="sas-btn primary" data-add="'+esc(x.id)+'" '+(x.stock<1||cartLocked?"disabled":"")+'>In Warenkorb</button></div></div>').join("")+'</div><form id="shop-product" class="sas-form"><h3>Artikel hinzufügen / bearbeiten</h3><input type="hidden" name="id"><label class="sas-field"><span>Artikelname</span><input name="name" maxlength="100" required minlength="2"></label><label class="sas-field"><span>Preis</span><input name="price" type="number" min="0" max="10000" step="0.01" required></label><label class="sas-field"><span>Bestand (Inventur)</span><input name="stock" type="number" min="0" max="1000000" step="1" required></label><button type="submit" class="sas-btn primary">Artikel speichern</button></form></section><section class="sas-panel"><h2>Warenkorb · '+money(total)+'</h2><div class="sas-list">'+[...cart].map(([id,q])=>{const item=p.find(x=>x.id===id);return '<div class="sas-item">'+esc(item?.name||id)+' · '+q+' × '+money(item?.price_cents||0)+' <button type="button" class="sas-btn soft" data-remove="'+esc(id)+'" '+(cartLocked?"disabled":"")+'>Entfernen</button></div>';}).join("")+'</div><button type="button" id="shop-cash" class="sas-btn primary" '+(total<1||cartLocked?"disabled":"")+'>Barverkauf erfassen</button> <button type="button" id="shop-qr" class="sas-btn primary" '+(total<1||cartLocked?"disabled":"")+'>QR-Zahlung erstellen</button>'+(ownPending?'<button type="button" id="shop-retry" class="sas-btn primary">Erneut versuchen</button><p class="sas-note">Die '+(pending.p_method==="cash"?"Barbuchung":"QR-Zahlung")+' ist nicht bestätigt. Hier fragst du denselben Beleg ab.</p>':pending?'<p class="sas-note">Für ein anderes Geschäft fehlt ein Beleg. Öffne dieses Geschäft und wiederhole dort die Buchung.</p>':blocked?'<p class="sas-note">Buchungen sind hier nicht verfügbar.</p>':'')+'<div id="shop-pay-link"></div><p class="sas-note">Bei Barzahlung wird der Verkauf sofort mit Artikeln gebucht. Bei QR-Zahlung erst nach Freigabe durch den Käufer.</p></section><section class="sas-panel"><h2>Verkäufe & Steuern</h2><p class="sas-note">Steuer: '+(d.tax?.enabled?(d.tax.rate_basis_points/100)+' % im Preis enthalten':'Noch nicht festgelegt / deaktiviert')+'</p><div class="sas-list">'+sales.map(s=>'<div class="sas-item">'+esc(new Date(s.created_at).toLocaleString("de-DE"))+' · '+esc(s.method==="cash"?"Bar":"QR")+' · '+money(s.amount_cents)+' · '+esc(s.status)+(s.tax_cents?' · Steueranteil '+money(s.tax_cents):'')+'</div>').join("")+'</div></section><p id="shop-message" class="sas-feedback" role="status"></p></div>';
+ if(activePayment)drawPayment(host,activePayment);
+ host.querySelector("#shop-back").onclick=renderList;
+ host.querySelector("#shop-export").onclick=()=>{
+@@ -42,21 +47,24 @@ host.querySelectorAll("[data-add]").forEach(e=>e.onclick=()=>{const x=p.find(x=>
+ host.querySelectorAll("[data-remove]").forEach(e=>e.onclick=()=>{cart.delete(e.dataset.remove);draw();});
+ host.querySelectorAll("[data-edit]").forEach(e=>e.onclick=()=>{const x=p.find(x=>x.id===e.dataset.edit),f=host.querySelector("#shop-product");f.elements.id.value=x.id;f.elements.name.value=x.name;f.elements.price.value=(x.price_cents/100).toFixed(2);f.elements.stock.value=x.stock;f.scrollIntoView({behavior:"smooth"});});
+ host.querySelector("#shop-product").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;try{await rpc("shop_save_product",{p_shop_id:d.shop.id,p_name:f.elements.name.value,p_price_cents:cents(f.elements.price.value),p_stock:Number(f.elements.stock.value),p_product_id:f.elements.id.value||null});await open(d.shop.id);info("Artikel gespeichert.");}catch(err){info(err.message,true);}};
+-let checkoutBusy=false;
+-const checkout=async method=>{
+- if(checkoutBusy||total<1)return;
++const checkout=async (method,retry=false)=>{
++ if(checkoutBusy||(retry?!ownPending:(total<1||cartLocked)))return;
+  checkoutBusy=true;
+- const target=host, controls=[...target.querySelectorAll("button,input")], lock=controls.filter(el=>!el.disabled);
++ const target=host, saleActor=actor, saleApi=api, controls=[...target.querySelectorAll("button,input")], lock=controls.filter(el=>!el.disabled);
+  lock.forEach(el=>{el.disabled=true;});
+  let r;
+  try{
+   const items=[...cart].map(([product_id,quantity])=>({product_id,quantity}));
+-  r=await rpc("shop_checkout",{p_shop_id:d.shop.id,p_items:items,p_method:method});
++  const saleRpc=async(name,args)=>{
++   if(actor!==saleActor||api!==saleApi||host!==target||selected!==d||!target.isConnected)throw Error("Kassenansicht geändert.");
++   const response=await saleApi.rpc(name,args);if(response.error)throw response.error;return response.data;
++  };
++  r=await window.SAS_SALE_RETRY.submit(saleRpc,saleActor,"shop",retry?pending:{p_shop_id:d.shop.id,p_items:items,p_method:method});
+  }catch(err){
+-  if(target===host&&target.isConnected)info(err.message,true);
++  if(target===host&&target.isConnected&&selected===d){draw();info(err.message,true);host.querySelector("#shop-retry")?.focus();}
+   return;
+  }finally{checkoutBusy=false;lock.forEach(el=>{if(el.isConnected)el.disabled=false;});}
+- if(target!==host||!target.isConnected)return;
++ if(target!==host||!target.isConnected||selected!==d)return;
+  cart.clear();draw();
+  const message=method==="cash"?"Barverkauf mit Artikelliste gespeichert.":"Zahlungsanforderung erstellt. Erst nach Kundenfreigabe bezahlt.";
+  info(message);
+@@ -75,8 +83,10 @@ const checkout=async method=>{
+   }
+  }catch(_){}
+ };
++const retryButton=host.querySelector("#shop-retry");
++if(retryButton)retryButton.onclick=()=>checkout(pending.p_method,true);
+ host.querySelector("#shop-cash").onclick=()=>checkout("cash");host.querySelector("#shop-qr").onclick=()=>checkout("qr");
+ }
+-async function show(ctx){host=ctx.target;api=ctx.api;host.innerHTML='<p class="sas-note">Geschäfte laden …</p>';const r=await api.from("school_places").select("id,name,floor_label,owner_id,kind").eq("kind","shop").eq("active",true);if(r.error)throw r.error;shops=(r.data||[]).filter(s=>s.owner_id===ctx.user.id||ctx.profile?.role==="admin"||ctx.schoolRoles?.operator);renderList();}
++async function show(ctx){host=ctx.target;api=ctx.api;actor=ctx.user.id;selected=null;host.innerHTML='<p class="sas-note">Geschäfte laden …</p>';const r=await api.from("school_places").select("id,name,floor_label,owner_id,kind").eq("kind","shop").eq("active",true);if(r.error)throw r.error;shops=(r.data||[]).filter(s=>s.owner_id===ctx.user.id||ctx.profile?.role==="admin"||ctx.schoolRoles?.operator);renderList();}
+ window.SAS_SHOPS={show};
+-})();
+\ No newline at end of file
++})();

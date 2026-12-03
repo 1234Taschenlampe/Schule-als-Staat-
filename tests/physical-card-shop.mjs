@@ -54,7 +54,7 @@ test("admin without student roster membership sees private production order mana
  const actions={};
  const host={innerHTML:"",textContent:"",dataset:{},querySelector:()=>null,
   addEventListener:(k,f)=>{actions[k]=f}};
- const api={rpc:async(name)=>({data:name==="admin_printed_card_orders"?[]:null,error:null})};
+ const api={rpc:async(name)=>({data:name==="admin_printed_card_orders_ids"?[]:null,error:null})};
  const sandbox={window:{},document:{},console};
  vm.runInNewContext(js,sandbox,{filename:"physical-card-shop.js"});
  await sandbox.window.SAS_CARD_SHOP.show({target:host,api,user:{id:"admin-example"},profile:{role:"admin"}});
@@ -67,8 +67,9 @@ test("admin without student roster membership sees private production order mana
 });
 test("portal links physical card shop before launch without unlocking other school modules",()=>{
  const app=read("app.js"),features=read("features.js"),index=read("index.html");
- assert.match(app,/var previewOpenPages=new Set\(\["home","apps","idcard","gallery","cardshop","votes","settings"\]\)/);
- assert.match(app,/if\(state\.page==="cardshop"&&window\.SAS_CARD_SHOP\)/);
+ assert.match(app,/var previewOpenPages=new Set\(\["home","apps","idcard","gallery","cardshop","settings"\]\)/);
+ assert.match(app,/state\.page==="cardshop"\|\|state\.page==="cardorders"/);
+ assert.match(app,/if\(id==="cardorders"\)return administrator/);
  assert.match(features,/3D-Ausweis bestellen/);
  assert.match(features,/3D-Schülerausweis bestellen/);
  assert.match(index,/physical-card-shop\.js/);

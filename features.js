@@ -35,6 +35,7 @@ const form=(kind,inner,submit)=>'<form class="sas-form" data-feature-form="'+esc
 const card=(heading,text,more="")=>'<article class="sas-item"><h3>'+escapeHtml(heading)+'</h3><p>'+escapeHtml(text)+'</p>'+more+'</article>';
 const wrap=(page,body,extra="")=>'<div class="sas-space"><div class="sas-heading"><div><span class="sas-kicker">SCHULPORTAL</span><h1>'+escapeHtml(pages[page])+'</h1><p>'+escapeHtml(navigation.find(a=>a[0]===page)?.[2]||"")+'</p></div></div>'+body+extra+'</div>';
 let ctx=null, current="",target=null,data=[],related=[],busy=false,stamp=0;
+let idDesignUnavailable=false;
 function admin(){return ctx?.profile?.role==="admin";}
 function cashier(){return ctx?.profile?.role==="admin"||ctx?.profile?.role==="cashier";}
 async function query(q){const r=await q;if(r.error)throw r.error;return r.data||[];}
@@ -46,24 +47,53 @@ function isUuid(x){return /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{
 function futureISO(value){const t=new Date(value);if(!Number.isFinite(t.getTime())||t.getTime()<=Date.now())throw Error("Bitte einen zukünftigen Zeitpunkt wählen.");return t.toISOString();}
 function iso(value){const t=new Date(value);if(!Number.isFinite(t.getTime()))throw Error("Datum nicht gültig.");return t.toISOString();}
 function topLink(){return headerActions(linkPage("Abstimmungen","votes")+linkPage("Konto und Zahlungen","wallet"));}
-function cardTheme(d){const m=/^custom:(#[0-9a-fA-F]{6})$/.exec(d||"");if(!m)return {cls:"sas-id-"+escapeAttr(d||"classic"),style:""};const rgb=[1,3,5].map(i=>parseInt(m[1].slice(i,i+2),16));const bright=(rgb[0]*299+rgb[1]*587+rgb[2]*114)/1000;return {cls:"sas-id-custom",style:' style="--sas-card-bg:'+m[1]+';--sas-card-ink:'+(bright>145?"#14231c":"#ffffff")+';"'};}
+function cardTheme(d){
+ const m=/^custom:(#[0-9a-fA-F]{6})$/.exec(d||"");
+ if(!m)return {cls:"sas-id-"+escapeAttr(d||"classic"),style:""};
+ const rgb=[1,3,5].map(i=>parseInt(m[1].slice(i,i+2),16)/255)
+  .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+ const luminance=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+ return {cls:"sas-id-custom",style:' style="--sas-card-bg:'+m[1]+';--sas-card-ink:'+(luminance>.179?"#000000":"#ffffff")+';"'};
+}
+function idCard(theme,identity,footer,qr=""){
+ return '<div class="sas-id rot-id '+theme.cls+'"'+theme.style+'>'+
+ '<div class="sas-id-top"><strong>Roth Vegas</strong><span>Schülerausweis<br>Schule als Staat</span></div>'+
+ '<div class="rot-id-body'+(qr?' has-qr':'')+'"><div class="rot-id-identity">'+identity+'</div>'+qr+'</div>'+
+ '<div class="sas-id-bottom">'+footer+'</div></div>';
+}
+function cardAccountLabel(){return ctx.profile.display_name||"Projektkonto";}
+async function saveCardDesign(design){
+ const api=ctx.api,userId=ctx.user.id,values={design,updated_at:new Date().toISOString()};
+ const update=()=>query(api.from('student_cards').update(values).eq('user_id',userId));
+ if(data[0])return update();
+ try{
+  // The legacy row requires a label; use the existing pseudonymous portal label, never a new name or class.
+  await query(api.from('student_cards').insert({user_id:userId,display_name:cardAccountLabel(),...values}));
+ }catch(error){
+  if(error?.code!=="23505")throw error;
+  await update();
+ }
+}
 function renderId(){
-const c=data[0],design=c?.design||"classic",theme=cardTheme(design),name=ctx.profile.display_name||c?.display_name||'Name nicht verfügbar',identityLocked=ctx.profile.role!=="admin"; // Offizielle Schulidentitaet ist fuer Buerger schreibgeschuetzt.
+const c=data[0],design=c?.design||"classic",theme=cardTheme(design),name=cardAccountLabel();
 return wrap(current,
- box("Mein digitaler Schülerausweis",'<div class="sas-id '+theme.cls+'"'+theme.style+'><div class="sas-id-top"><strong>Schule als Staat</strong><span>SCHÜLERAUSWEIS</span></div><div><small>Mitglied · Schulzuordnung</small><h2>'+escapeHtml(name)+'</h2><p>Klasse '+escapeHtml(c?.class_label||"nicht angegeben")+'</p></div><span class="sas-id-bottom">ID · '+escapeHtml(ctx.user.id.slice(0,8).toUpperCase())+' · GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span><div class="sas-id-inline-qr" id="sas-permanent-card-qr" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div></div>'
- +msg("Name und Klasse stammen aus der offiziellen Bürgerliste und können von Schülern hier nicht geändert werden. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
+ box("Mein digitaler Schülerausweis",idCard(theme,
+ '<small>'+(/^SAS-[A-Z0-9]+$/i.test(name)?'Bürgerkennung':'Projektkonto')+'</small><h2>'+escapeHtml(name)+'</h2>',
+ '<span>ID · '+escapeHtml(ctx.user.id.slice(0,8).toUpperCase())+'</span><span>GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span>',
+ '<div class="sas-id-inline-qr" id="sas-permanent-card-qr" role="img" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div>')
+ +msg("Der Ausweis zeigt nur deine Kontokennung. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
  +'<div class="sas-role-chips"><strong>Deine Berufe:</strong> '+((ctx.schoolRoles?.jobs||[]).length?
    (ctx.schoolRoles.jobs||[]).map(j=>badge(j.label)).join(""):'<span class="sas-note">Noch keine Berufe zugewiesen</span>')+'</div>'
- +form("card",input("Name auf der Karte","display_name","text",'minlength="2" maxlength="80" value="'+escapeAttr(name)+'" '+(identityLocked?"readonly":""))
-  +input("Klasse","class_label","text",'maxlength="24" value="'+escapeAttr(c?.class_label||"")+'" '+(identityLocked?"readonly":""))
-  +'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Klassisch","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Ausweis speichern")),
+ +(idDesignUnavailable?'<div role="status">'+msg("Dein Design konnte nicht geladen werden. Der Ausweis verwendet vorübergehend das Standarddesign.")+btn("Design erneut laden","reload")+'</div>':form("card",'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Roth Vegas (Standard)","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Design speichern"))),
  headerActions(linkPage("Design-Galerie","gallery")+linkPage("3D-Ausweis bestellen","cardshop"))+
- box("Schülerausweis verwenden",'<p class="sas-note">Für die Anwesenheitskontrolle und Guthabenausgabe bleiben eigene QR-Funktionen erhalten. Eine separate QR-Schulverifizierung ist nicht mehr vorgesehen.</p><div class="verify-qr-actions">'+btn("Anwesenheit zeigen","id-attendance-qr")+btn("Ausweis für Guthaben zeigen","id-credit-qr")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle eine QR-Funktion.</span></div>'+msg("Die Verwendung der Funktionen erfordert weiterhin die jeweiligen Berechtigungen.")));
+ box("Schülerausweis verwenden",'<p class="sas-note">Zeige den passenden QR-Code am Kontrollpunkt oder an der Guthabenausgabe.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle oben den passenden QR-Code.</span></div>'));
 }
 function renderGallery(){
  const currentDesign=data[0]?.design||"classic";
  return wrap(current,box("Designs für deinen Schülerausweis",'<p class="sas-note">Die Vorschau verwendet die Angaben aus deinem Bürgerkonto.</p><div class="sas-design-grid">'
- +["classic","blue","forest","mono","custom:#4c8c69"].map(v=>'<article class="sas-design-tile"><div class="sas-id '+cardTheme(v).cls+'"'+cardTheme(v).style+'><div class="sas-id-top"><strong>Schule als Staat</strong><span>SCHÜLERAUSWEIS</span></div><div><small>MITGLIED</small><h2>'+escapeHtml(ctx.profile.display_name||data[0]?.display_name||'Name nicht verfügbar')+'</h2></div><span class="sas-id-bottom">DESIGNVORSCHAU · PROJEKT 2027</span></div><h3>'+escapeHtml({"classic":"Klassisch","blue":"Blau","forest":"Waldgrün","mono":"Monochrom","custom:#4c8c69":"Eigene Farbe"}[v])+'</h3>'+btn(currentDesign===v?"Aktuell ausgewählt":"Design verwenden","choose-design",v,currentDesign===v?"muted":"primary")+'</article>').join("")+'</div>'));
+ +["classic","blue","forest","mono","custom:#4c8c69"].map(v=>'<article class="sas-design-tile">'+idCard(cardTheme(v),
+ '<small>Mitglied</small><h2>'+escapeHtml(cardAccountLabel())+'</h2>',
+ '<span>DESIGNVORSCHAU · PROJEKT 2027</span>')+'<h3>'+escapeHtml({"classic":"Roth Vegas (Standard)","blue":"Blau","forest":"Waldgrün","mono":"Monochrom","custom:#4c8c69":"Eigene Farbe"}[v])+'</h3>'+btn(currentDesign===v?"Aktuell ausgewählt":"Design verwenden","choose-design",v,currentDesign===v?"muted":"primary")+'</article>').join("")+'</div>'));
 }
 function renderVisa(){
 const personal=admin()?data:data.filter(x=>x.applicant_id===ctx.user.id);
@@ -163,7 +193,7 @@ async function readPage(page,context){
 const api=context.api,u=context.user.id,isAdmin=context.profile.role==="admin";
 let data=[],related=[];
 switch(page){
-case "idcard":case "gallery":{let a=await query(api.from('student_cards').select('*').eq('user_id',u).limit(1));data=a;break;}
+case "idcard":case "gallery":{let a=await query(api.from('student_cards').select('design').eq('user_id',u).limit(1));data=a;break;}
 case "visa":data=await query(isAdmin?api.from('visa_applications').select('*').order('submitted_at',{ascending:false}).limit(70):api.from('visa_applications').select('*').eq('applicant_id',u).order('submitted_at',{ascending:false}).limit(70));break;
 case "bulletin":case "blog":data=await query(api.from('portal_posts').select('*').eq('section',page==="blog"?"blog":"news").eq('published',true).order('created_at',{ascending:false}).limit(100));break;
 case "shops":case "map":data=await query(api.from('school_places').select('*').order('name').limit(300));break;
@@ -174,23 +204,53 @@ default:{data=await query(api.from('civic_posts').select('*').eq('kind',civicMap
  }
 return [data,related];
 }
+async function loadPersonalQr(screen,context){
+ const qr=screen.querySelector("#sas-permanent-card-qr");
+ if(!qr)return;
+ try{
+  if(!window.QRCode)throw Error();
+  const response=await context.api.rpc("my_student_card_code");
+  if(response.error||typeof response.data!=="string"||!response.data)throw Error();
+  if(!qr.isConnected)return;
+  qr.replaceChildren();
+  new window.QRCode(qr,{text:response.data,width:220,height:220});
+ }catch{
+  if(!qr.isConnected)return;
+  qr.removeAttribute("role");
+  qr.removeAttribute("aria-label");
+  qr.innerHTML='<span class="sas-note">QR-Code nicht verfügbar.</span>';
+  const card=screen.querySelector(".rot-id");
+  card?.insertAdjacentHTML("afterend",btn("Ausweis neu laden","reload"));
+ }
+}
 async function refresh(){
  const at=++stamp,screen=target,page=current,context=ctx;
  screen.innerHTML='<div class="sas-loading" role="status">Daten werden geladen …</div>';
  try{
-  const result=await readPage(page,context);
-  if(at===stamp&&screen.isConnected&&screen===target){[data,related]=result;renderScreen();if(page==="idcard"){const qr=screen.querySelector("#sas-permanent-card-qr");if(qr){const response=await context.api.rpc("my_student_card_code");if(!response.error&&qr.isConnected&&window.QRCode){qr.replaceChildren();new window.QRCode(qr,{text:response.data,width:220,height:220});}else if(qr.isConnected){qr.textContent=response.error?.message||"QR-Code konnte nicht angezeigt werden.";}}}}
- }catch(e){if(at===stamp&&screen.isConnected&&screen===target){screen.innerHTML=wrap(page,'<section class="sas-panel"><h2>Daten konnten nicht geladen werden</h2>'+msg(e.message||e)+btn("Erneut laden","reload")+'</section>')+'<div class="sas-feedback" role="status"></div>';}}
+  let designUnavailable=false;
+  const result=await readPage(page,context).catch(error=>{
+   if(page!=="idcard")throw error;
+   designUnavailable=true;
+   return [[],[]];
+  });
+  if(at!==stamp||!screen.isConnected||screen!==target)return;
+  idDesignUnavailable=designUnavailable;
+  [data,related]=result;
+  renderScreen();
+  if(page==="idcard")await loadPersonalQr(screen,context);
+ }catch(e){if(at===stamp&&screen.isConnected&&screen===target){
+  const detail=e?.code==="42501"?"Dein Konto hat keinen Zugriff. Wenn das unerwartet ist, melde dich bei der Schulverwaltung.":e?.message||e;
+  screen.innerHTML=wrap(page,'<section class="sas-panel"><h2>Daten konnten nicht geladen werden</h2>'+msg(detail)+btn("Erneut laden","reload")+'</section>')+'<div class="sas-feedback" role="status"></div>';
+ }}
 }
+
 async function submit(kind,f){
 const api=ctx.api,u=ctx.user.id;
 const values=Object.fromEntries(new FormData(f).entries());
 const v=(k)=>trim(values[k]);
 switch(kind){
 case "card":{
-const a={user_id:u,design:(v('design')==='custom'?'custom:'+v('color'):v('design')),updated_at:new Date().toISOString()};
-if(ctx.profile.role==="admin"){a.display_name=v('display_name');a.class_label=v('class_label');}
-await query(api.from('student_cards').upsert(a,{onConflict:'user_id'}));break;}
+await saveCardDesign(v('design')==='custom'?'custom:'+v('color'):v('design'));break;}
 case "visa":{
 if(!values.acknowledged_privacy)throw Error("Bitte die Datenschutzhinweise bestätigen.");
 const a={applicant_id:u,first_name:v('first_name'),last_name:v('last_name'),origin_country:v('origin_country'),accommodation:v('accommodation'),address_line:v('address_line'),postal_city:v('postal_city'),preferred_language:v('preferred_language'),school_class:v('school_class'),planned_entry:v('planned_entry'),contact_email:v('contact_email'),acknowledged_privacy:true};
@@ -228,11 +288,11 @@ if(action==="navigate"){if(!pages[id]&&!["wallet","pay","register","votes","card
 if(action==="reload"){await refresh();return;}
 if(action==="id-attendance-qr"||action==="id-credit-qr"){
  const rpcName=action==="id-credit-qr"?"my_student_card_code":"create_attendance_pass";
- const response=await api.rpc(rpcName);
- if(response.error)throw response.error;
  const area=target.querySelector("#student-id-qr-code");
- if(!area)throw Error("QR-Code-Bereich nicht gefunden.");
- if(!window.QRCode)throw Error("QR-Code-Bibliothek konnte nicht geladen werden.");
+ if(!area||!window.QRCode)throw Error("QR-Code nicht verfügbar. Lade den Ausweis neu.");
+ const response=await api.rpc(rpcName);
+ if(!area.isConnected)return;
+ if(response.error||typeof response.data!=="string"||!response.data)throw Error("QR-Code nicht verfügbar. Versuche es erneut.");
  area.replaceChildren();
  new window.QRCode(area,{text:response.data,width:224,height:224,colorDark:"#20364f",colorLight:"#ffffff"});
  const caption=document.createElement("p");caption.className="sas-note";
@@ -248,8 +308,7 @@ if(action==="job-open"){
  slot.scrollIntoView({behavior:"smooth",block:"start"});return;
 }
 if(action==="choose-design"){
- const existing=data[0];const a={user_id:u,design:id,updated_at:new Date().toISOString()};
- await query(api.from('student_cards').upsert(a,{onConflict:'user_id'}));return;}
+ await saveCardDesign(id);return;}
 if(["visa-approve","visa-reject","booking-approve","booking-reject","lost-resolve","civic-delete","post-delete","place-delete","event-delete"].includes(action)&&!admin())throw Error("Administratorberechtigung erforderlich.");
 if(["place-delete","event-delete","civic-delete","lost-delete","post-delete","visa-delete"].includes(action)&&!confirm("Eintrag wirklich löschen?"))return;
 switch(action){
@@ -285,7 +344,7 @@ here.addEventListener("click",async event=>{
  if(busy)return;
  if(b.dataset.featureAction==="navigate"){try{await handle("navigate",b.dataset.id||"");}catch(e){setError(e);}return;}
  busy=true;b.disabled=true;
- try{await handle(b.dataset.featureAction,b.dataset.id||"");if(!["navigate","place-show","job-open","reload","id-attendance-qr"].includes(b.dataset.featureAction)){await refresh();feedback("Änderung gespeichert.");}}
+ try{await handle(b.dataset.featureAction,b.dataset.id||"");if(!["navigate","place-show","job-open","reload","id-attendance-qr","id-credit-qr"].includes(b.dataset.featureAction)){await refresh();feedback("Änderung gespeichert.");}}
  catch(e){setError(e);}finally{busy=false;b.disabled=false;}
 });
 await refresh();

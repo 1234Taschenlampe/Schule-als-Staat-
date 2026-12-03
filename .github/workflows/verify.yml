@@ -49,6 +49,11 @@ jobs:
           node tests/self-signup-flow.mjs
           node scripts/build-worker.mjs
           node --check dist/schule-als-staat-worker.js
+      - name: Local-only database and payment regression checks
+        run: |
+          npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1
+          node --experimental-strip-types --test tests/citizen-self-issuance-db.mjs tests/shop-checkout-db.mjs tests/visa-stripe-sandbox.mjs tests/issue-59-login.mjs tests/issue-59-db.mjs
+          node --test tests/nfc-payment.mjs tests/worker-asset-plan.mjs tests/issue-59-sale-retry.mjs
       - name: Verify static hosting bundle
         run: |
           sh scripts/build-static.sh
@@ -72,3 +77,90 @@ jobs:
           test -s _site/tutorial.js
           test -s _site/tutorial.css
           test ! -e _site/portal/index.html
+
+  postgres-concurrency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: issue59_fixture
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: issue59_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U issue59_fixture -d issue59_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify that concurrent calls commit one receipt
+        env:
+          ISSUE59_LOCAL_POSTGRES: "1"
+          ISSUE59_LOCAL_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1 pg@8.23.1
+          node --test --test-name-pattern "two PostgreSQL connections" tests/issue-59-db.mjs
+
+  local-auth-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: issue59_fixture
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: issue59_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U issue59_fixture -d issue59_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify the pinned Supabase Auth bundle
+        run: |
+          set -eu
+          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/supabase-auth.tar.xz" https://github.com/supabase/auth/releases/download/v2.199.0/auth-v2.199.0-amd64.tar.xz
+          echo "056ed85d91c2077746fbf639e19ffdd557460c561139dada217f9560606d6852  $RUNNER_TEMP/supabase-auth.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/issue59-auth"
+          tar -xJf "$RUNNER_TEMP/supabase-auth.tar.xz" -C "$RUNNER_TEMP/issue59-auth" auth migrations/
+      - name: Verify the pinned Deno and PostgREST binaries
+        run: |
+          set -eu
+          curl -fsSL --max-time 90 -o "$RUNNER_TEMP/issue59-deno.zip" https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip
+          curl -fsSL --max-time 90 -o "$RUNNER_TEMP/issue59-postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v16.6/postgrest-v16.6-linux-static-x86-64.tar.xz
+          echo "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609  $RUNNER_TEMP/issue59-deno.zip" | sha256sum -c -
+          echo "335ea29f00145705fb569b1268b9c8e53d062f8f6f9188192e92ea3781d2dca1  $RUNNER_TEMP/issue59-postgrest.tar.xz" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/issue59-deno.zip" -d "$RUNNER_TEMP/issue59-auth"
+          tar -xJf "$RUNNER_TEMP/issue59-postgrest.tar.xz" -C "$RUNNER_TEMP/issue59-auth" postgrest
+      - name: Verify short login, session and quota over local Deno, PostgREST and Auth
+        env:
+          ISSUE59_LOCAL_POSTGRES: "1"
+          ISSUE59_LOCAL_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          ISSUE59_REAL_EDGE: "1"
+        run: |
+          set -eu
+          npm install --no-save --ignore-scripts pg@8.23.1 @supabase/supabase-js@2.118.0
+          export DENO_DIR="$RUNNER_TEMP/issue59-deno-cache"
+          export ISSUE59_AUTH_BIN="$RUNNER_TEMP/issue59-auth/auth"
+          export ISSUE59_DENO_BIN="$RUNNER_TEMP/issue59-auth/deno"
+          export ISSUE59_POSTGREST_BIN="$RUNNER_TEMP/issue59-auth/postgrest"
+          "$ISSUE59_DENO_BIN" cache --node-modules-dir=manual --no-lock staging/issue-59/functions/sas-login-short/index.ts
+          node --experimental-strip-types --test tests/issue-59-auth-integration.mjs

@@ -2,6 +2,8 @@
 
 - **Cloudflare is the SOLE official host:** https://schule-als-staat.schule-als-staat-jfe.workers.dev/ — do not publish a second independent GitHub Pages copy. Keep GitHub Pages redirect-only for old links. Repo remains the source of truth; update Cloudflare Worker after approved frontend changes; commits alone do not auto-deploy to Worker.
 
+- **Offizieller Staatsname: Roth Vegas.** Schreibweise ohne Klammern; Projektbezeichnung „Schule als Staat“ und technische Identifikatoren bleiben bestehen.
+- **Produktion nur nach Abnahme.** Der Worker kann zusätzliche Live-Dateien enthalten. Kein Komplettaustausch; zuerst Live-Basis gegen Git prüfen. Siehe `docs/ROTH_VEGAS_RELEASE.md`.
 - **DO NOT restore, publish or link old V3 HTML designs.** Keep the original archived at `archive/SaS_ONE_Prototyp_v3.html` only for feature specification.
 - The only user-facing frontend is `index.html` + `app.js` + `features.js` with `styles.css` + `features.css`. One consistent Apple-inspired responsive system.
 - All user-facing features must use real Supabase storage and authorization, never fabricated demo purchases, IDs, votes, rentals or news. Incomplete features must state exactly what remains.
@@ -13,7 +15,7 @@
 # Agent guidelines: Schule als Staat V4
 
 ## Goal
-Maintain and deploy the responsive school project website, digital internal-currency wallet, school polls, QR checkout, and cash-sales ledger. The final school-state name has **not** been selected; do not hardcode one.
+Maintain and deploy the responsive school project website, digital internal-currency wallet, school polls, QR checkout, and cash-sales ledger. The official school-state name is **Roth Vegas**; do not rename technical identifiers.
 
 ## Cloudflare setup
 - Official Cloudflare setup: https://developers.cloudflare.com/agent-setup/codex/

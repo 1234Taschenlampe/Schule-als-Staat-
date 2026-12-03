@@ -26,9 +26,11 @@ test("directory function checks role on the server",()=>{
  assert.match(sql,/grant execute on function public\.school_role_find_students\(text\) to authenticated/i);
  assert.match(sql,/security definer/i);
 });
-test("UI enforces meaningful name search",()=>{
+test("UI queries the identifier-only directory and does not render private fields",()=>{
  assert.match(ui,/minlength="4"/);
- assert.match(ui,/keine Platzhalter/);
+ assert.match(ui,/school_role_find_by_login_id/);
+ assert.match(ui,/SAS-123456/);
+ assert.doesNotMatch(ui,/school_role_find_students|esc\(p\.(?:name|email)\)/);
 });
 test("no service-role or secret API key in browser config",()=>{
  assert.match(client,/sb_publishable_/);

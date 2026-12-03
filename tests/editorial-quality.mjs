@@ -31,7 +31,8 @@ test("Die redaktionellen UI-Standards werden eingehalten", () => {
 
 test("Anmeldeseite hat eine klare Überschriftenhierarchie", () => {
   const app = readFileSync("app.js", "utf8");
-  assert.match(app, /class="welcome-hero">Das Schulportal\.<\/div>/);
+  assert.match(app, /class="welcome-hero">Roth Vegas<\/div>/);
+  assert.match(app, /header\("DEIN ZUGANG","Anmelden",/);
   assert.doesNotMatch(app, /class="welcome-hero">Schule als Staat\.<\/div>/);
 });
 
