@@ -1,0 +1,14 @@
+# Roth Vegas: Wiederherstellungsprobe und Freigabe
+
+## Nachweis vom 3. Dezember 2026
+
+Die Testdatenbank des Fehlerformulars wurde als Archiv gesichert und in einer zweiten, isolierten PostgreSQL/PGlite-Instanz wieder geöffnet. Nach dem Sicherungspunkt änderte sich der Status im Ursprung von bestätigt zu behoben. Die wiederhergestellte Kopie zeigte den gesicherten Status, die Issue-Referenz und genau den passenden Audit-Eintrag. Der Browser-Benutzer, der nicht angemeldete Benutzer und die Dienstrolle konnten keine Bilder oder Berichte abrufen. Die Admin-Rolle konnte nur das noch gültige Bild abrufen; der abgelaufene Bildanhang war nicht lesbar und wurde in der Kopie bereinigt, ohne die Meldung zu löschen.
+
+`node --test tests/bug-reports-restore.mjs tests/bug-reports-db.mjs`: drei lokale Prüfgruppen bestanden. Der Restore verwendet ein [PGlite-Dateisystemarchiv](https://pglite.dev/docs/api), kein Supabase-Backupformat. Er belegt weder eine Produktionssicherung noch die Wiederherstellung von realen Konten, Ledger, Storage oder Edge-Konfiguration. Der Test erzeugt und prüft das Archiv nur im Speicher; er benötigt keine Zugangsdaten.
+
+## Vor einer Freigabe
+
+1. Schule und Projektverantwortliche benennen, wer Sicherungen betreibt, wo sie verschlüsselt liegen dürfen, wie lange sie aufbewahrt werden und welcher Datenverlust und welche Ausfallzeit akzeptabel sind. Keine realen Daten in GitHub, CI, Chats, Testdateien oder öffentlichen Objektspeichern ablegen. Sicherungen können alte Anhänge enthalten; Löschfrist und Bereinigung nach jedem Restore ausdrücklich einplanen.
+2. Unter der Null-Euro-Grenze die [Supabase-Empfehlungen für Datenbanksicherungen](https://supabase.com/docs/guides/platform/backups) und den tatsächlichen Projektplan prüfen. Vor Freigabe getrennt inventarisieren: Datenbank und Rollen, verwaltete Auth-/Edge-Konfiguration, Storage-Objekte, Worker-Version und Git-Commit. Ein Datenbankexport ersetzt keine Storage-Objektsicherung. Zugangsdaten und API-Schlüssel separat verwalten, nicht in der Sicherungsdokumentation.
+3. Das vorgesehene Backup und die Wiederherstellung zuerst isoliert mit synthetischen Konten, aktivierter RLS, realer Test-Authentifizierung und allen relevanten Datenflüssen prüfen. Freigabebelege: Sicherungszeit/Versionsstand, Prüfsumme, gemessene Wiederherstellungszeit, Abgleich von Konto-/Journal-Summen ohne personenbezogene Ausgaben, Rollenprüfung, Bildablauf und getrennte Storage-Probe. Für Finanzdaten seit dem Sicherungszeitpunkt ein Abstimmungsverfahren vorsehen; niemals ältere Datenbankstände ungeprüft über eingegangene Zahlungen zurückspielen.
+4. Bei einer Störung unterscheiden: Worker-Code zurückrollen, Pilot ausblenden oder Datenbank wiederherstellen. Der Code-Rollback verändert keine Daten. Eine produktive Datenbankwiederherstellung ist nur nach ausdrücklicher Freigabe und abgeklärtem Stand der neueren Daten zulässig. Keine Berichte oder Schülerdaten für einen Code-Rollback löschen.
