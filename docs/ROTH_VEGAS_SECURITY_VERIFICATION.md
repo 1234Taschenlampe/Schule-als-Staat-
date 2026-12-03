@@ -7,7 +7,7 @@
 - Fünf Prüfgruppen in [`tests/roth-security-catalog.sql`](../tests/roth-security-catalog.sql) bestanden: RLS für öffentliche Anwendungstabellen, kein `TRUNCATE` für Browserrollen, keine anonyme Ausführung der geprüften Zahlungs-RPCs, installierte Schutz-Trigger und getrennte Ausweis-Spaltenrechte.
 - Ausweis: Das eigene Kartendesign ist mit der Browserrolle lesbar, Name und Klasse nicht. Die Beta fragt nur das Design ab, statt die Spaltenrechte zu lockern. Ein erfolgreicher sichtbarer Ladevorgang auf einem echten Gerät ist damit noch nicht nachgewiesen.
 - Zahlungen: Die Datenbank schützt die Vorabversion gegen Wallet-Schreibzugriffe gewöhnlicher Bürger. Buchungsjournal, Abgleich und Audit-Trigger waren installiert; daraus folgt keine Ende-zu-Ende-Freigabe für Zahlungen.
-- Checkout: Die Beta-Migration prüft Eingaben vor der Buchung. Ihre neue Vorbedingung verhindert, dass sie einen unerwartet geänderten Funktionskörper überschreibt. Der am Prüftag installierte Körper entspricht der unterstützten Ausgangsversion; die Migration wurde nicht eingespielt.
+- Checkout: Die Beta-Migration prüft Eingaben vor der Buchung. Ihre neue Vorbedingung verhindert, dass sie einen unerwartet geänderten Funktionskörper überschreibt. Der am Prüftag installierte Körper entspricht der unterstützten Ausgangsversion; die Eingabevalidierung wurde am 3. Dezember eingespielt und lesend verifiziert. Der Schutz gegen Doppelbuchungen ist davon getrennt und nicht live.
 
 Die gezielte Nachprüfung von Login-Quota, Kassen-Wiederholung und CI steht in der [Abnahme zu Issue #59](ROTH_VEGAS_ISSUE_59_ACCEPTANCE.md).
 
