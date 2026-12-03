@@ -253,6 +253,8 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
     }
     if(columns!=="design"||owner!==identity.id)
      return Promise.resolve({error:{code:"42501",message:"permission denied for table student_cards"}}).then(resolve,reject);
+    if(window.__denyCardDesign)
+     return Promise.resolve({error:{code:"42501",message:"private backend detail"}}).then(resolve,reject);
     if(cardDesign===undefined&&window.__cardExisting)cardDesign="classic";
     return Promise.resolve({data:cardDesign?[{design:cardDesign}]:[],error:null}).then(resolve,reject);
    }
@@ -314,6 +316,16 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
    await page.evaluate(()=>{window.__rejectPersonalQr=false;});
    await page.getByRole("button",{name:"Ausweis neu laden"}).click();
    await card.locator("canvas").waitFor({state:"attached"});
+   await page.evaluate(()=>{window.__denyCardDesign=true;});
+   await page.locator('[data-nav="idcard"]:visible').first().click();
+   await page.locator(".rot-id.sas-id-classic canvas").waitFor();
+   await page.getByText("Dein Design konnte nicht geladen werden.",{exact:false}).waitFor();
+   assert.equal(await page.locator('select[name="design"]').count(),0);
+   assert.doesNotMatch(await page.locator("#main-content").innerText(),/private backend detail|permission denied/i);
+   assert.equal(await page.evaluate(()=>window.__cardPayload),code);
+   await page.evaluate(()=>{window.__denyCardDesign=false;});
+   await page.getByRole("button",{name:"Design erneut laden"}).click();
+   await page.locator(".rot-id.sas-id-forest canvas").waitFor();
    await page.getByRole("button",{name:"Design-Galerie"}).click();
    await page.locator(".sas-design-tile .rot-id").first().waitFor();
    assert.equal(await page.locator(".sas-design-tile .rot-id").count(),5);
