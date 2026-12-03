@@ -26,3 +26,5 @@ Drei lokale Prüfgruppen bestanden: PostgreSQL-Regeln mit synthetischen Konten, 
 Die isolierte Screenshot-Erweiterung bestand vier lokale Prüfgruppen mit PGlite und Chromium: bestehende Melderegeln, separate Bildrechte/Ablauf, UI mit ausdrücklicher Freigabe und durchgängiger Portalpfad vom synthetischen Bürger zum Admin. Die Browser-Sitzung und API-Adapter sind Test-Fixtures; keine verwaltete Supabase-Instanz wurde geändert. Der normale Worker-Build enthält das Modul weiterhin nicht.
 
 Die [isolierte Wiederherstellungsprobe](ROTH_VEGAS_WIEDERHERSTELLUNG.md) prüft zusätzlich Rollen und abgelaufene Bilder nach dem Restore.
+
+Ergänzender Browser-Kontentest: Ein eigener CI-Job startet PostgreSQL, Supabase Auth und PostgREST auf Loopback. Zwei kurzlebige Testkonten melden sich im Chromium-Prüfportal an. Der Pfad prüft Bericht und Screenshot als Bürger sowie Bildprüfung und Statuswechsel als Admin. Der Prüfaufbau nutzt echten Auth-/RPC-Verkehr, aber nicht die gehostete Supabase-Umgebung, die produktive Anmeldeseite oder einen Cloudflare-Preview. Es werden keine Produktionskonten angelegt oder Berechtigungen verändert.

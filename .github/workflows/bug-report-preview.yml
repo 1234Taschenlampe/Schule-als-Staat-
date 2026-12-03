@@ -38,3 +38,47 @@ jobs:
           node scripts/build-worker.mjs
           node --check dist/schule-als-staat-worker.js
           ! grep -Fq 'submit_bug_report' dist/schule-als-staat-worker.js
+  authenticated-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: rv_bug_auth_fixture
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: rv_bug_auth_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U rv_bug_auth_fixture -d rv_bug_auth_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install pinned local test prerequisites
+        run: |
+          set -eu
+          npm install --no-save --ignore-scripts pg@8.23.1 playwright@1.56.1
+          npx playwright install --with-deps chromium
+          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/rv-auth.tar.xz" https://github.com/supabase/auth/releases/download/v2.199.0/auth-v2.199.0-amd64.tar.xz
+          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/rv-postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v16.6/postgrest-v16.6-linux-static-x86-64.tar.xz
+          echo "056ed85d91c2077746fbf639e19ffdd557460c561139dada217f9560606d6852  $RUNNER_TEMP/rv-auth.tar.xz" | sha256sum -c -
+          echo "335ea29f00145705fb569b1268b9c8e53d062f8f6f9188192e92ea3781d2dca1  $RUNNER_TEMP/rv-postgrest.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/rv-bug-auth"
+          tar -xJf "$RUNNER_TEMP/rv-auth.tar.xz" -C "$RUNNER_TEMP/rv-bug-auth" auth migrations/
+          tar -xJf "$RUNNER_TEMP/rv-postgrest.tar.xz" -C "$RUNNER_TEMP/rv-bug-auth" postgrest
+      - name: Sign in with isolated member and administrator test accounts in Chromium
+        env:
+          RV_BUG_REAL_AUTH: "1"
+          RV_BUG_DB_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          export RV_BUG_AUTH_BIN="$RUNNER_TEMP/rv-bug-auth/auth"
+          export RV_BUG_POSTGREST_BIN="$RUNNER_TEMP/rv-bug-auth/postgrest"
+          node --test tests/bug-reports-live-auth.mjs
