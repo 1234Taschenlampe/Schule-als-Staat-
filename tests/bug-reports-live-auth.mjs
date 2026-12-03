@@ -52,7 +52,10 @@ document.querySelector("#login").addEventListener("submit", async event => {
   const auth = {authorization:"Bearer "+session.access_token};
   const profile = await fetch("/rest/profile",{headers:auth});
   const rows = await profile.json();
-  if (!profile.ok || !Array.isArray(rows) || rows.length!==1) return;
+  if (!profile.ok || !Array.isArray(rows) || rows.length!==1) {
+    document.querySelector("#login-status").textContent="Profil fehlt";
+    return;
+  }
   document.querySelector("#login-status").textContent="Angemeldet";
   window.SAS_BUG_REPORTS.mount({
     host:document.querySelector("#host"), page:"apps", appVersion:"fixture",
@@ -136,6 +139,7 @@ test("isolated Chromium uses real Supabase Auth sessions and PostgREST for two r
     await ready(restOrigin,"/");
     const rpcs=new Set(["submit_bug_report","submit_bug_report_with_pixels","admin_list_bug_reports",
       "admin_get_bug_report_pixels","admin_update_bug_report_status"]);
+    const outcome = [];
     gateway = createServer(async (req,res) => {
       try {
         const path = req.url;
@@ -160,9 +164,20 @@ test("isolated Chromium uses real Supabase Auth sessions and PostgREST for two r
         if (typeof req.headers.authorization === "string") headers.authorization=req.headers.authorization;
         const response=await fetch(target,{method,headers,body:method === "POST"?Buffer.concat(chunks):undefined,
           redirect:"error",signal:AbortSignal.timeout(5000)});
+        const bytes=Buffer.from(await response.arrayBuffer());
+        let reason = null;
+        if (!response.ok) {
+          try {
+            const cause=JSON.parse(bytes.toString("utf8"));
+            const code=cause.code ?? cause.error_code;
+            if (typeof code==="string" && /^[a-zA-Z_0-9]{1,50}$/.test(code)) reason=code;
+          } catch {}
+        }
+        outcome.push({path,status:response.status,reason});
         res.writeHead(response.status,{"content-type":"application/json","cache-control":"no-store"});
-        res.end(Buffer.from(await response.arrayBuffer()));
+        res.end(bytes);
       } catch {
+        outcome.push({path:String(req.url).slice(0,80),status:500});
         if (!res.headersSent) res.writeHead(500);
         res.end();
       }
@@ -177,7 +192,9 @@ test("isolated Chromium uses real Supabase Auth sessions and PostgREST for two r
       await page.getByLabel("E-Mail").fill(accounts[role].email);
       await page.getByLabel("Passwort").fill(accounts[role].password);
       await page.getByRole("button",{name:"Anmelden"}).click();
-      await page.getByText("Angemeldet",{exact:true}).waitFor({timeout:8000});
+      await page.getByText("Angemeldet",{exact:true}).waitFor({timeout:8000}).catch(error=>{
+        throw new Error(role+" login fixture: "+JSON.stringify(outcome),{cause:error});
+      });
       return page;
     }
     const citizen=await login("member");
