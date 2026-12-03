@@ -46,15 +46,49 @@ function browserFixture() {
     context.fillRect(0,0,1,1);
     const blob = await new Promise(resolve => source.toBlob(resolve,"image/png"));
     const uploader = form.querySelector('[name="screenshot"]');
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([blob],"do-not-send.png",{type:"image/png"}));
-    uploader.files = transfer.files;
-    uploader.dispatchEvent(new Event("change"));
-    for (let i=0; i<100 && form.querySelector("canvas").hidden; i++) {
-      if (form.textContent.includes("konnte nicht verwendet werden")) break;
-      await new Promise(resolve => setTimeout(resolve, 25));
+    function pick(name, type, contents) {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(contents,name,{type}));
+      uploader.files = transfer.files;
+      uploader.dispatchEvent(new Event("change"));
     }
-    expect(!form.querySelector("canvas").hidden,"image preview loads");
+    const original = window.createImageBitmap.bind(window);
+    const decodedInputs = [];
+    window.createImageBitmap = async file => {
+      decodedInputs.push(new Uint8Array(await file.arrayBuffer()));
+      return original(file);
+    };
+    const waitFor = async predicate => {
+      for (let i=0; i<100 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve,25));
+      return predicate();
+    };
+    const rejected = () => form.textContent.includes("konnte nicht verwendet werden");
+    pick("renamed.png","image/png",["not an image"]);
+    expect(await waitFor(rejected) && !decodedInputs.length,"a MIME label is not sufficient");
+    pick("trailing.png","image/png",[blob,new Uint8Array([0,1,2])]);
+    expect(await waitFor(rejected) && !decodedInputs.length,"reject trailing data before the decoder");
+    const sourceBytes = new Uint8Array(await blob.arrayBuffer());
+    const corrupt = sourceBytes.slice();
+    corrupt[29] ^= 1;
+    pick("invalid-crc.png","image/png",[corrupt]);
+    expect(await waitFor(rejected) && !decodedInputs.length,"reject corrupted critical chunk");
+    const textData = new TextEncoder().encode("Comment\0synthetic-metadata-only");
+    const textChunk = new Uint8Array(textData.length + 12);
+    const chunkView = new DataView(textChunk.buffer);
+    chunkView.setUint32(0,textData.length);
+    textChunk.set(new TextEncoder().encode("tEXt"),4);
+    textChunk.set(textData,8);
+    let crc = 0xffffffff;
+    for (const byte of textChunk.subarray(4,textChunk.length-4)) {
+      crc ^= byte;
+      for (let bit=0; bit<8; bit++) crc = (crc>>>1) ^ ((crc&1)?0xedb88320:0);
+    }
+    chunkView.setUint32(textChunk.length-4,(crc^0xffffffff)>>>0);
+    pick("do-not-send.png","image/png",[sourceBytes.subarray(0,33),textChunk,sourceBytes.subarray(33)]);
+    expect(await waitFor(() => !form.querySelector("canvas").hidden),"image preview loads");
+    expect(decodedInputs.length===1 && !new TextDecoder().decode(decodedInputs[0]).includes("synthetic-metadata-only"),
+      "optional text is removed before decoding");
+    window.createImageBitmap = original;
     form.querySelector('[name="title"]').value = "Screenshot-Probe";
     form.querySelector('[name="description"]').value = "Dies ist eine Testbeschreibung.";
     submit(form);

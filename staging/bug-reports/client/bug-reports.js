@@ -50,6 +50,69 @@
       dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin"
     }).format(date);
   }
+  const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+  const crcTable = Uint32Array.from({length: 256}, (_, value) => {
+    for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+    return value;
+  });
+  function screenPng(buffer) {
+    // Preserve only data needed to render a static PNG. Never give the original File to the decoder.
+    const bytes = new Uint8Array(buffer);
+    const view = new DataView(buffer);
+    const limit = 4 * 1024 * 1024;
+    if (bytes.length < 45 || bytes.length > limit || !pngSignature.every((v,i) => bytes[i] === v)) throw Error();
+    const parts = [bytes.subarray(0,8)];
+    let offset = 8, count = 0, width = 0, height = 0, depth, color, colors = 0, hasTransparency = false;
+    let idatBytes = 0, seenData = false, pastData = false;
+    while (offset + 12 <= bytes.length && ++count <= 512) {
+      const length = view.getUint32(offset);
+      const data = offset + 8;
+      if (length > bytes.length - data - 4) throw Error();
+      const crcOffset = data + length, end = crcOffset + 4;
+      const type = String.fromCharCode(...bytes.subarray(offset + 4, data));
+      if (!/^[A-Za-z]{2}[A-Z][A-Za-z]$/.test(type)) throw Error();
+      if (offset === 8 && type !== "IHDR") throw Error();
+      if (seenData && type !== "IDAT") pastData = true;
+      if (type === "IHDR") {
+        if (offset !== 8 || length !== 13) throw Error();
+        width = view.getUint32(data);
+        height = view.getUint32(data + 4);
+        depth = bytes[data + 8];
+        color = bytes[data + 9];
+        const depths = {0:[1,2,4,8,16], 2:[8,16], 3:[1,2,4,8], 4:[8,16], 6:[8,16]};
+        if (!width || !height || width > 8192 || height > 8192 || width * height > 12000000 ||
+            !depths[color]?.includes(depth) || bytes[data + 10] !== 0 ||
+            bytes[data + 11] !== 0 || bytes[data + 12] !== 0) throw Error();
+      } else if (type === "PLTE") {
+        if (seenData || colors || hasTransparency || [0,4].includes(color) ||
+            !length || length > 768 || length % 3 || (color === 3 && length / 3 > 2 ** depth)) throw Error();
+        colors = length / 3;
+      } else if (type === "tRNS") {
+        if (seenData || hasTransparency || !(
+            (color === 0 && length === 2) || (color === 2 && length === 6) ||
+            (color === 3 && length > 0 && length <= colors))) throw Error();
+        hasTransparency = true;
+      } else if (type === "IDAT") {
+        if (pastData || (color === 3 && !colors)) throw Error();
+        seenData = true;
+        idatBytes += length;
+      } else if (type === "IEND") {
+        if (length || !idatBytes || end !== bytes.length) throw Error();
+      } else {
+        // Reject unrecognized critical chunks and animation. Drop every other optional chunk.
+        if (type[0] === type[0].toUpperCase() || ["acTL","fcTL","fdAT"].includes(type)) throw Error();
+        offset = end;
+        continue;
+      }
+      let crc = 0xffffffff;
+      for (let i = offset + 4; i < crcOffset; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[i]) & 255];
+      if (((crc ^ 0xffffffff) >>> 0) !== view.getUint32(crcOffset)) throw Error();
+      parts.push(bytes.subarray(offset,end));
+      if (type === "IEND") return {parts,width,height};
+      offset = end;
+    }
+    throw Error();
+  }
   function mount({host, api, isAdmin, page, locationPath, appVersion, errorId} = {}) {
     if (!host?.ownerDocument) return CLOSED;
     disposal.get(host)?.();
@@ -128,7 +191,7 @@
     area.name = "area";
     const screenshot = input("input", "screenshot", 0, 0);
     screenshot.type = "file";
-    screenshot.accept = "image/png,image/jpeg";
+    screenshot.accept = "image/png,.png";
     const screenshotNote = statusLine();
     const preview = create("canvas");
     preview.hidden = true;
@@ -158,14 +221,13 @@
       feedback(screenshotNote, "Vorschau wird vorbereitet …");
       let bitmap;
       try {
-        if (file.size < 8 || file.size > 4 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(file.type)) throw Error();
-        const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-        const png = [137, 80, 78, 71, 13, 10, 26, 10].every((v,i) => header[i] === v);
-        const jpeg = header[0] === 255 && header[1] === 216 && header[2] === 255;
-        if (!(file.type === "image/png" ? png : jpeg)) throw Error();
-        bitmap = await doc.defaultView.createImageBitmap(file);
+        if (file.size < 45 || file.size > 4 * 1024 * 1024 || (file.type && file.type !== "image/png")) throw Error();
+        const png = screenPng(await file.arrayBuffer());
         if (!live(screenshot) || current !== photoVersion) return;
-        if (bitmap.width * bitmap.height > 24000000 || !bitmap.width || !bitmap.height) throw Error();
+        const safeImage = new doc.defaultView.Blob(png.parts, {type:"image/png"});
+        bitmap = await doc.defaultView.createImageBitmap(safeImage);
+        if (!live(screenshot) || current !== photoVersion) return;
+        if (bitmap.width !== png.width || bitmap.height !== png.height) throw Error();
         const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
         preview.width = Math.max(1, Math.round(bitmap.width * scale));
         preview.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -184,7 +246,7 @@
       } catch {
         if (live(screenshot) && current === photoVersion) {
           photoFailed = true;
-          feedback(screenshotNote, "Das Bild konnte nicht verwendet werden. Wähle PNG oder JPEG (max. 4 MB) oder entferne es.");
+          feedback(screenshotNote, "Das Bild konnte nicht verwendet werden. Wähle einen normalen PNG-Screenshot (max. 4 MB) oder entferne ihn.");
         }
       } finally {
         bitmap?.close();
@@ -204,7 +266,7 @@
       create("p", "Beschreibe, was nicht funktioniert. Gib keine Namen, Passwörter, Kontaktdaten oder QR-Codes an.", "sas-note"),
       field("Titel", title), field("Betroffene Funktion", area), field("Fehlerbeschreibung", description),
       field("Schritte zum Nachstellen (optional)", steps),
-      field("Screenshot (optional, PNG oder JPEG)", screenshot), screenshotNote, preview, approval, removePhoto,
+      field("Screenshot (optional, PNG)", screenshot), screenshotNote, preview, approval, removePhoto,
       create("p", "Wird mitgesendet: " + path + " · Version " + appVersion + (incident ? " · Fehler-ID " + incident : ""), "sas-note"),
       send, receipt
     );
