@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
-import {join} from "node:path";
-import {pathToFileURL} from "node:url";
+import {readFileSync} from "node:fs";
 import test from "node:test";
+import {chromium} from "playwright";
 
 const moduleSource = readFileSync(new URL("../staging/bug-reports/client/bug-reports.js", import.meta.url), "utf8");
 
@@ -53,7 +50,10 @@ function browserFixture() {
     transfer.items.add(new File([blob],"do-not-send.png",{type:"image/png"}));
     uploader.files = transfer.files;
     uploader.dispatchEvent(new Event("change"));
-    for (let i=0; i<100 && form.querySelector("canvas").hidden; i++) await delay();
+    for (let i=0; i<100 && form.querySelector("canvas").hidden; i++) {
+      if (form.textContent.includes("konnte nicht verwendet werden")) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     expect(!form.querySelector("canvas").hidden,"image preview loads");
     form.querySelector('[name="title"]').value = "Screenshot-Probe";
     form.querySelector('[name="description"]').value = "Dies ist eine Testbeschreibung.";
@@ -142,21 +142,20 @@ function browserFixture() {
   check().then(() => result("BUG_REPORT_UI_PASS")).catch(error => result("BUG_REPORT_UI_FAIL: " + error.stack));
 }
 
-test("Roth Vegas bug-report interface in Chromium", () => {
-  const browser = process.env.CHROMIUM || ["chromium", "chromium-browser", "google-chrome"]
-    .find(candidate => spawnSync(candidate, ["--version"], {encoding: "utf8", timeout: 5000}).status === 0);
-  assert.ok(browser, "Set CHROMIUM to a Chromium/Google Chrome executable.");
-  const dir = mkdtempSync(join(tmpdir(), "rv-bug-report-ui-"));
+test("Roth Vegas bug-report interface in Chromium", async () => {
+  // File decoding runs asynchronously; virtual-time dump-dom can exit before it completes.
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || undefined,
+    headless: true,
+    args: ["--no-sandbox"]
+  });
   try {
-    const html = join(dir, "index.html");
-    writeFileSync(html, `<!doctype html><meta charset="utf-8"><div id="host"></div><pre id="result">pending</pre>
-      <script>${moduleSource}</script><script>(${browserFixture.toString()})();</script>`);
-    const result = spawnSync(browser, ["--headless", "--no-sandbox", "--disable-gpu",
-      "--disable-background-networking", "--no-proxy-server", "--no-first-run",
-      "--user-data-dir=" + join(dir, "browser"), "--virtual-time-budget=5000", "--dump-dom", pathToFileURL(html).href],
-    {encoding: "utf8", timeout: 30000});
-    assert.equal(result.status, 0, result.error?.message || result.stderr);
-    const status = result.stdout.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
-    assert.equal(status, "BUG_REPORT_UI_PASS");
-  } finally { rmSync(dir, {recursive: true, force: true}); }
+    const page = await browser.newPage();
+    await page.route("**/*", route => route.abort());
+    await page.setContent('<!doctype html><meta charset="utf-8"><div id="host"></div><pre id="result">pending</pre>');
+    await page.addScriptTag({content: moduleSource});
+    await page.addScriptTag({content: "(" + browserFixture.toString() + ")();"});
+    await page.waitForFunction(() => document.querySelector("#result").textContent !== "pending", null, {timeout: 10000});
+    assert.equal(await page.locator("#result").textContent(), "BUG_REPORT_UI_PASS");
+  } finally { await browser.close(); }
 });
