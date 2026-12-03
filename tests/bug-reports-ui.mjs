@@ -42,6 +42,30 @@ function browserFixture() {
     expect(!JSON.stringify(args).includes("private"), "URL query must not leak");
     expect(host.textContent.includes("Meldung eingegangen.") && host.textContent.includes(id), "receipt required");
 
+    const source = document.createElement("canvas");
+    source.width = source.height = 1;
+    const context = source.getContext("2d");
+    context.fillStyle = "red";
+    context.fillRect(0,0,1,1);
+    const blob = await new Promise(resolve => source.toBlob(resolve,"image/png"));
+    const uploader = form.querySelector('[name="screenshot"]');
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob],"do-not-send.png",{type:"image/png"}));
+    uploader.files = transfer.files;
+    uploader.dispatchEvent(new Event("change"));
+    for (let i=0; i<100 && form.querySelector("canvas").hidden; i++) await delay();
+    expect(!form.querySelector("canvas").hidden,"image preview loads");
+    form.querySelector('[name="title"]').value = "Screenshot-Probe";
+    form.querySelector('[name="description"]').value = "Dies ist eine Testbeschreibung.";
+    submit(form);
+    await delay();
+    expect(calls.length === 1,"no screenshot without explicit review");
+    form.querySelector('[type="checkbox"]').checked = true;
+    submit(form);
+    await delay();
+    expect(calls[1][0] === "submit_bug_report_with_pixels" && calls[1][1].p_width === 1 &&
+      calls[1][1].p_rgb === "/wAA" && !JSON.stringify(calls[1]).includes("do-not-send"),"pixels only");
+
     const failingRpc = async () => ({error: {code: "PT429", message: "do not render backend errors"}, data: null});
     window.SAS_BUG_REPORTS.mount({host, api: {rpc: failingRpc}, page: "idcard", appVersion: "release-abcdef", errorId: id});
     const failed = host.querySelector("form");
@@ -61,7 +85,8 @@ function browserFixture() {
     const dispose = window.SAS_BUG_REPORTS.mount({host, isAdmin: true, page: "admin", appVersion: "release-abcdef",
       api: {rpc: async (method, payload) => {
         adminCalls.push([method, payload]);
-        return {error: null, data: method === "admin_list_bug_reports" ? (payload.p_before ? [] : rows) : null};
+        return {error: null, data: method === "admin_list_bug_reports" ? (payload.p_before ? [] : rows) :
+          method === "admin_get_bug_report_pixels" ? [{width:1,height:1,rgb:"/wAA"}] : null};
       }}
     });
     expect(adminCalls.length === 0, "admin query should only run on demand");
@@ -91,6 +116,16 @@ function browserFixture() {
     Array.from(admin.querySelectorAll("button")).find(el => el.textContent === "Weitere Meldungen").click();
     await delay();
     expect(adminCalls[3][1].p_before_id === rows.at(-1).id && adminCalls[3][1].p_before === rows.at(-1).created_at, "stable cursor");
+    const imageButton = [...admin.querySelectorAll("button")].find(el => el.textContent === "Screenshot prüfen");
+    expect(!admin.querySelector("canvas"),"no admin image fetched before action");
+    imageButton.click();
+    await delay();
+    const image = admin.querySelector("canvas");
+    expect(adminCalls[4][0] === "admin_get_bug_report_pixels" && image &&
+      image.getContext("2d").getImageData(0,0,1,1).data[0] === 255,"explicit private canvas render");
+    admin.open = false;
+    admin.dispatchEvent(new Event("toggle"));
+    expect(!admin.querySelector("canvas"),"closing the administration removes displayed pixels");
     dispose();
     expect(host.children.length === 0, "logout/route change detaches admin report data");
 

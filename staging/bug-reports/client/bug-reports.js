@@ -126,12 +126,85 @@
     const steps = input("textarea", "steps", 0, 2000);
     const area = select(areas, Object.hasOwn(pageAreas, page) ? pageAreas[page] : "other");
     area.name = "area";
+    const screenshot = input("input", "screenshot", 0, 0);
+    screenshot.type = "file";
+    screenshot.accept = "image/png,image/jpeg";
+    const screenshotNote = statusLine();
+    const preview = create("canvas");
+    preview.hidden = true;
+    preview.style.maxWidth = "100%";
+    preview.setAttribute("role", "img");
+    preview.setAttribute("aria-label", "Vorschau des ausgewählten Screenshots");
+    const consent = create("input");
+    consent.type = "checkbox";
+    const approval = field("Ich habe Namen, Zugangsdaten und QR-Codes aus dem Bild entfernt.", consent);
+    approval.hidden = true;
+    let photo = null, readingPhoto = false, photoVersion = 0, photoFailed = false;
+    function clearPhoto() {
+      photo = null;
+      photoFailed = false;
+      approval.hidden = true;
+      consent.checked = false;
+      preview.hidden = true;
+      preview.width = preview.height = 0;
+      feedback(screenshotNote, "");
+    }
+    screenshot.addEventListener("change", async () => {
+      const current = ++photoVersion;
+      clearPhoto();
+      const file = screenshot.files[0];
+      readingPhoto = Boolean(file);
+      if (!file) return;
+      feedback(screenshotNote, "Vorschau wird vorbereitet …");
+      let bitmap;
+      try {
+        if (file.size < 8 || file.size > 4 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(file.type)) throw Error();
+        const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+        const png = [137, 80, 78, 71, 13, 10, 26, 10].every((v,i) => header[i] === v);
+        const jpeg = header[0] === 255 && header[1] === 216 && header[2] === 255;
+        if (!(file.type === "image/png" ? png : jpeg)) throw Error();
+        bitmap = await doc.defaultView.createImageBitmap(file);
+        if (!live(screenshot) || current !== photoVersion) return;
+        if (bitmap.width * bitmap.height > 24000000 || !bitmap.width || !bitmap.height) throw Error();
+        const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
+        preview.width = Math.max(1, Math.round(bitmap.width * scale));
+        preview.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = preview.getContext("2d", {alpha:false});
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, preview.width, preview.height);
+        context.drawImage(bitmap, 0, 0, preview.width, preview.height);
+        const rgba = context.getImageData(0, 0, preview.width, preview.height).data;
+        const rgb = new Uint8Array(preview.width * preview.height * 3);
+        for (let i=0, j=0; i<rgba.length; i+=4) { rgb[j++]=rgba[i]; rgb[j++]=rgba[i+1]; rgb[j++]=rgba[i+2]; }
+        let bytes = "";
+        for (let i=0; i<rgb.length; i+=8192) bytes += String.fromCharCode(...rgb.subarray(i,i+8192));
+        photo = {p_width:preview.width,p_height:preview.height,p_rgb:doc.defaultView.btoa(bytes)};
+        preview.hidden = approval.hidden = false;
+        feedback(screenshotNote, "Prüfe die Vorschau. Nur die sichtbaren Bildpunkte werden mitgesendet.");
+      } catch {
+        if (live(screenshot) && current === photoVersion) {
+          photoFailed = true;
+          feedback(screenshotNote, "Das Bild konnte nicht verwendet werden. Wähle PNG oder JPEG (max. 4 MB) oder entferne es.");
+        }
+      } finally {
+        bitmap?.close();
+        if (current === photoVersion) readingPhoto = false;
+      }
+    });
+    const removePhoto = button("Bild entfernen", "button", true);
+    removePhoto.addEventListener("click", () => {
+      ++photoVersion;
+      readingPhoto = false;
+      screenshot.value = "";
+      clearPhoto();
+    });
     const send = button("Meldung senden", "submit");
     const receipt = statusLine();
     form.append(
-      create("p", "Beschreibe, was nicht funktioniert. Gib keine Namen, Passwörter, Kontaktdaten oder QR-Codes an. Screenshots können hier noch nicht hochgeladen werden.", "sas-note"),
+      create("p", "Beschreibe, was nicht funktioniert. Gib keine Namen, Passwörter, Kontaktdaten oder QR-Codes an.", "sas-note"),
       field("Titel", title), field("Betroffene Funktion", area), field("Fehlerbeschreibung", description),
       field("Schritte zum Nachstellen (optional)", steps),
+      field("Screenshot (optional, PNG oder JPEG)", screenshot), screenshotNote, preview, approval, removePhoto,
       create("p", "Wird mitgesendet: " + path + " · Version " + appVersion + (incident ? " · Fehler-ID " + incident : ""), "sas-note"),
       send, receipt
     );
@@ -148,17 +221,22 @@
         feedback(receipt, "Prüfe Titel, Beschreibung und betroffene Funktion.");
         return;
       }
+      if (readingPhoto || photoFailed || (photo && !consent.checked)) {
+        feedback(receipt, "Prüfe den Screenshot und bestätige ihn oder entferne das Bild.");
+        return;
+      }
       sending = true;
-      send.disabled = true;
+      send.disabled = screenshot.disabled = removePhoto.disabled = true;
       feedback(receipt, "Meldung wird gesendet …");
       try {
-        const id = await rpc("submit_bug_report", {
+        const id = await rpc(photo ? "submit_bug_report_with_pixels" : "submit_bug_report", {
           p_title, p_description, p_area: area.value, p_steps, p_page_path: path,
-          p_app_version: appVersion, p_error_id: incident
+          p_app_version: appVersion, p_error_id: incident, ...photo
         });
         if (!uuid.test(text(id))) throw Error();
         if (live(form)) {
           form.reset();
+          clearPhoto();
           area.value = Object.hasOwn(pageAreas, page) ? pageAreas[page] : "other";
           feedback(receipt, "Meldung eingegangen. Referenz: " + id);
         }
@@ -166,10 +244,11 @@
         const code = error?.code;
         feedback(receipt, code === "42501" ? "Dein Konto kann derzeit keine Meldung senden." :
           ["P0429", "PT429", "429"].includes(code) ? "Zu viele Meldungen in kurzer Zeit. Versuche es später erneut." :
+          code === "PT503" && photo ? "Speicher vorübergehend voll. Versuche es später oder sende ohne Screenshot." :
           "Die Meldung wurde nicht bestätigt. Dein Text wurde nicht gelöscht.");
       } finally {
         sending = false;
-        if (live(form)) send.disabled = false;
+        if (live(form)) send.disabled = screenshot.disabled = removePhoto.disabled = false;
       }
     });
 
@@ -202,6 +281,55 @@
         if (link) linkSlot.append(link);
         article.append(linkSlot);
 
+        const imageButton = button("Screenshot prüfen", "button", true);
+        const imageStatus = statusLine();
+        const imageSlot = create("div");
+        article.append(imageButton, imageStatus, imageSlot);
+        imageButton.addEventListener("click", async () => {
+          if (!live(article) || queueVersion !== version || !admin.open) return;
+          if (imageSlot.firstChild) {
+            imageSlot.replaceChildren();
+            imageButton.textContent = "Screenshot prüfen";
+            return;
+          }
+          imageButton.disabled = true;
+          feedback(imageStatus, "Screenshot wird geladen …");
+          try {
+            const rows = await rpc("admin_get_bug_report_pixels", {p_report_id:row.id});
+            if (!live(article) || queueVersion !== version || !admin.open) return;
+            if (Array.isArray(rows) && rows.length === 0) {
+              feedback(imageStatus, "Kein Screenshot verfügbar oder bereits abgelaufen.");
+              return;
+            }
+            const pixels = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+            const w = pixels?.width, h = pixels?.height, encoded = pixels?.rgb;
+            if (![w,h].every(n => Number.isInteger(n) && n > 0 && n <= 480) ||
+                typeof encoded !== "string" || encoded.length !== w*h*4 || /[^A-Za-z0-9+/]/.test(encoded)) throw Error();
+            const decoded = doc.defaultView.atob(encoded);
+            const canvas = create("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.style.maxWidth = "100%";
+            canvas.setAttribute("role", "img");
+            canvas.setAttribute("aria-label", "Screenshot zur Fehlermeldung");
+            const ctx = canvas.getContext("2d");
+            const buffer = ctx.createImageData(w,h);
+            for (let i=0,j=0; i<decoded.length; i+=3) {
+              buffer.data[j++] = decoded.charCodeAt(i);
+              buffer.data[j++] = decoded.charCodeAt(i+1);
+              buffer.data[j++] = decoded.charCodeAt(i+2);
+              buffer.data[j++] = 255;
+            }
+            ctx.putImageData(buffer,0,0);
+            imageSlot.append(canvas);
+            imageButton.textContent = "Screenshot schließen";
+            feedback(imageStatus, "");
+          } catch {
+            feedback(imageStatus, "Screenshot konnte nicht geladen werden.");
+          } finally {
+            if (live(imageButton)) imageButton.disabled = false;
+          }
+        });
         const update = create("form", "", "sas-form");
         const status = select(statuses, row.status);
         const issue = input("input", "issue", 0, 10);
@@ -280,12 +408,21 @@
         } catch {
           feedback(state, "Meldungen konnten nicht geladen werden. Prüfe deinen Zugriff oder versuche es erneut.");
         } finally {
-          loading = false;
-          if (live(admin)) more.disabled = reload.disabled = false;
+          if (queueVersion === version) {
+            loading = false;
+            if (live(admin)) more.disabled = reload.disabled = false;
+          }
         }
       }
       admin.addEventListener("toggle", () => {
-        if (admin.open && !started) {
+        if (!admin.open) {
+          ++queueVersion;
+          list.replaceChildren();
+          cursor = null;
+          more.hidden = true;
+          loading = false;
+          started = false;
+        } else if (!started) {
           started = true;
           void load(false);
         }

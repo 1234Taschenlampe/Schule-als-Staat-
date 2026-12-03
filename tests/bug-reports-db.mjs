@@ -67,3 +67,48 @@ test('bug reports isolate users, validate metadata, cap submissions and audit ad
   assert.equal((await db.query('select reporter_id from rv_bug.report where id=$1',[first])).rows[0].reporter_id,null);
  }finally{await db.close();}
 });
+
+test('screenshot pixels are bounded, atomic, private and expire independently of reports',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create role anon; create role authenticated; create role service_role;
+   create schema auth;
+   create function auth.uid() returns uuid language sql stable as
+    $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+   create table public.profiles(id uuid primary key, role text not null);
+   insert into public.profiles values ('${alice}','member'),('${bob}','cashier'),('${admin}','admin');`);
+  await db.exec(sql);
+  await db.exec(readFileSync(new URL('../staging/bug-reports/sql/002_report_pixels.sql',import.meta.url),'utf8'));
+  const act=async (role,uid='')=>{
+   await db.exec('reset role; set role '+role);
+   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[uid]);
+  };
+  const submit=(w,h,data)=>db.query('select public.submit_bug_report_with_pixels($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) id',[...valid,w,h,data]).then(r=>r.rows[0].id);
+  const read=id=>db.query('select * from public.admin_get_bug_report_pixels($1)',[id]).then(r=>r.rows);
+  await act('anon');
+  await assert.rejects(submit(1,1,'/wAA'),{code:'42501'});
+  await act('authenticated',alice);
+  await assert.rejects(submit(481,1,'/wAA'),{code:'22023'});
+  await assert.rejects(submit(1,1,'/wAAAAAA'),{code:'22023'});
+  await assert.rejects(submit(1,1,'/w=='),{code:'22023'});
+  const id=await submit(1,1,'/wAA');
+  await assert.rejects(read(id),{code:'42501'});
+  await assert.rejects(db.query('select * from rv_bug.report_pixels'),{code:'42501'});
+  await act('authenticated',bob);
+  await assert.rejects(read(id),{code:'42501'});
+  await act('service_role',admin);
+  await assert.rejects(read(id),{code:'42501'});
+  await act('authenticated',admin);
+  assert.deepEqual(await read(id),[{width:1,height:1,rgb:'/wAA'}]);
+  const list=(await db.query('select * from public.admin_list_bug_reports()')).rows;
+  assert.equal(list.length,1,'invalid images roll back their reports');
+  assert.equal(Object.hasOwn(list[0],'rgb'),false);
+  await assert.rejects(db.query('select rv_bug.purge_report_pixels()'),{code:'42501'});
+  await db.exec("reset role; update rv_bug.report_pixels set expires_at=now()-interval '1 minute'");
+  await act('authenticated',admin);
+  assert.deepEqual(await read(id),[]);
+  await db.exec('reset role');
+  assert.equal(Number((await db.query('select rv_bug.purge_report_pixels() removed')).rows[0].removed),1);
+  assert.equal(Number((await db.query('select count(*) n from rv_bug.report')).rows[0].n),1);
+ }finally{await db.close();}
+});
