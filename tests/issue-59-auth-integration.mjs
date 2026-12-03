@@ -10,10 +10,12 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { boundedText } from '../staging/issue-59/functions/_shared/body.js';
+import { bootDenoLogin } from './support/issue-59-deno-fixture.mjs';
 import { localDbConfig, staged } from './support/issue-59-fixture.mjs';
 
 const source = readFileSync(new URL('../staging/issue-59/functions/sas-login-short/index.ts',import.meta.url),'utf8');
 const endpoint = stripTypeScriptTypes(source.replace(/^import .*;$/gm,''));
+const realEdge = process.env.ISSUE59_REAL_EDGE === '1';
 const short = 'SAS-123456';
 const long = 'SAS-ABCDEFGHJK';
 const email = 'abcdefghjk@accounts.schule-als-staat.invalid';
@@ -84,7 +86,7 @@ function createEndpoint({base,secret,db,trace}){
   };
 }
 
-test('Roth Vegas short login uses PostgreSQL quota and real Supabase Auth sessions', {
+test('Roth Vegas short login uses PostgreSQL quota and real Supabase Auth sessions'+(realEdge?' over Deno and PostgREST':''), {
   skip: process.env.ISSUE59_LOCAL_POSTGRES!=='1'||!process.env.ISSUE59_AUTH_BIN?
     'requires a disposable loopback DB and verified Supabase Auth binary':false,
   timeout:35000,
@@ -92,7 +94,7 @@ test('Roth Vegas short login uses PostgreSQL quota and real Supabase Auth sessio
   const {Client}=await import('pg');
   const settings=localDbConfig();
   const db=new Client(settings);
-  let server, exited;
+  let server, exited, edge;
   try{
     await db.connect();
     assert.deepEqual((await db.query(`select current_database() db, current_user "user",
@@ -144,7 +146,11 @@ test('Roth Vegas short login uses PostgreSQL quota and real Supabase Auth sessio
     const id=(await seeded.json()).id;
     assert.ok(id);
 
-    const login=createEndpoint({base:origin,secret:quotaSecret,db,trace:[]});
+    if(realEdge){
+      assert.ok(process.env.ISSUE59_DENO_BIN && process.env.ISSUE59_POSTGREST_BIN && process.env.DENO_DIR);
+      edge=await bootDenoLogin({db,settings,authOrigin:origin,jwtSecret:secret,serviceToken:seedToken,quotaSecret,trace:[]});
+    }
+    const login=edge?.login??createEndpoint({base:origin,secret:quotaSecret,db,trace:[]});
     let refresh;
     for(const alias of [short,long]){
       const valid=await login(alias,password);
@@ -183,6 +189,7 @@ test('Roth Vegas short login uses PostgreSQL quota and real Supabase Auth sessio
     assert.equal(unavailable.status,503);
     assert.deepEqual(unavailable.trace,['quota']);
   }finally{
+    if(edge)await edge.close();
     if(server){if(server.exitCode===null)server.kill('SIGTERM');await exited;}
     await db.end();
   }
