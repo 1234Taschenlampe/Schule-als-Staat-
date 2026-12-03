@@ -29,7 +29,7 @@ jobs:
           CHROMIUM="$CHROMIUM" node --test tests/bug-reports-db.mjs tests/bug-reports-ui.mjs
           node --test tests/bug-reports-portal.mjs
       - name: Restore a synthetic database snapshot in isolation
-        run: node --test tests/bug-reports-restore.mjs
+        run: node --test tests/bug-reports-restore.mjs tests/bug-reports-retention.mjs
       - name: Verify that the normal build excludes all preview assets
         run: |
           sh scripts/build-static.sh
