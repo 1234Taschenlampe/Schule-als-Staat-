@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import test from "node:test";
+
+const moduleSource = readFileSync(new URL("../staging/bug-reports/client/bug-reports.js", import.meta.url), "utf8");
+
+function browserFixture() {
+  const expect = (condition, label) => { if (!condition) throw Error(label); };
+  const id = "e91d4f42-4f0e-4e27-b6e4-a86c629eb5e8";
+  const host = document.querySelector("#host");
+  const calls = [];
+  const read = () => Promise.resolve({error: null, data: id});
+  const rpc = (name, args) => { calls.push([name, args]); return read(); };
+  const delay = () => new Promise(resolve => setTimeout(resolve, 2));
+  const open = node => { node.open = true; node.dispatchEvent(new Event("toggle")); };
+  const submit = form => form.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true}));
+  const htmlText = "<b data-untrusted>Nur Daten</b> https://example.invalid/";
+  function result(value) { document.querySelector("#result").textContent = value; }
+  async function check() {
+    window.SAS_BUG_REPORTS.mount({host, api: {rpc}, isAdmin: false, page: "/unknown",
+      appVersion: "release-abcdef", locationPath: "/?invoice=private", errorId: "not-an-id"});
+    expect(host.querySelectorAll("details").length === 1, "member must not have admin UI");
+    open(host.querySelector("details"));
+    const form = host.querySelector("form");
+    submit(form);
+    expect(calls.length === 0, "empty text must not be sent");
+    form.querySelector('[name="title"]').value = "  QR fehlt  ";
+    form.querySelector('[name="description"]').value = "Der Ausweis wird nicht geladen.";
+    const order = calls.length;
+    submit(form);
+    submit(form);
+    await delay();
+    expect(calls.length === order + 1, "double activation must send one RPC");
+    const [name, args] = calls[0];
+    expect(name === "submit_bug_report", "expected member RPC");
+    expect(args.p_title === "QR fehlt" && args.p_page_path === "/", "trim and minimize report metadata");
+    expect(args.p_app_version === "release-abcdef" && args.p_error_id === null, "validate metadata");
+    expect(!JSON.stringify(args).includes("private"), "URL query must not leak");
+    expect(host.textContent.includes("Meldung eingegangen.") && host.textContent.includes(id), "receipt required");
+
+    const failingRpc = async () => ({error: {code: "PT429", message: "do not render backend errors"}, data: null});
+    window.SAS_BUG_REPORTS.mount({host, api: {rpc: failingRpc}, page: "idcard", appVersion: "release-abcdef", errorId: id});
+    const failed = host.querySelector("form");
+    failed.querySelector('[name="title"]').value = "  QR fehlt  ";
+    failed.querySelector('[name="description"]').value = "Der Ausweis wird nicht geladen.";
+    submit(failed);
+    await delay();
+    expect(host.textContent.includes("Zu viele Meldungen") && !host.textContent.includes("backend errors"), "generic rate-limit feedback");
+    expect(failed.querySelector('[name="title"]').value.trim() === "QR fehlt", "failure must keep draft");
+
+    const rows = Array.from({length: 12}, (_, number) => ({
+      id: id.slice(0, -2) + String(number).padStart(2, "0"), title: htmlText, description: htmlText, steps: htmlText,
+      area: "payment", page_path: "/#pay", app_version: "release-abcdef", error_id: id,
+      status: "new", github_issue: 2, created_at: "2026-12-03T08:00:00+00:00"
+    }));
+    const adminCalls = [];
+    const dispose = window.SAS_BUG_REPORTS.mount({host, isAdmin: true, page: "admin", appVersion: "release-abcdef",
+      api: {rpc: async (method, payload) => {
+        adminCalls.push([method, payload]);
+        return {error: null, data: method === "admin_list_bug_reports" ? (payload.p_before ? [] : rows) : null};
+      }}
+    });
+    expect(adminCalls.length === 0, "admin query should only run on demand");
+    const admin = host.querySelectorAll("details")[1];
+    open(admin);
+    await delay();
+    expect(admin.querySelectorAll("article").length === 12, "first admin page");
+    expect(admin.textContent.includes(htmlText) && !admin.querySelector("[data-untrusted]"), "report remains plain text");
+    const knownLinks = Array.from(admin.querySelectorAll("a"));
+    expect(knownLinks.length === 12 && knownLinks.every(a => a.href.endsWith("/Schule-als-Staat-/issues/2")),
+      "only fixed-repository numbered issue links are permitted");
+    const update = admin.querySelector("form");
+    expect(update.querySelectorAll("option").length === 6, "all requested statuses");
+    update.querySelector("select").value = "confirmed";
+    update.querySelector("input").value = "66";
+    submit(update);
+    await delay();
+    expect(adminCalls[1][0] === "admin_update_bug_report_status" &&
+      adminCalls[1][1].p_status === "confirmed" && adminCalls[1][1].p_github_issue === 66, "confirmed update payload");
+    expect(update.textContent.includes("gespeichert"), "state update feedback");
+    Array.from(admin.querySelectorAll("button")).find(el => el.textContent === "Weitere Meldungen").click();
+    await delay();
+    expect(adminCalls[2][1].p_before_id === rows.at(-1).id && adminCalls[2][1].p_before === rows.at(-1).created_at, "stable cursor");
+    dispose();
+    expect(host.children.length === 0, "logout/route change detaches admin report data");
+
+    window.SAS_BUG_REPORTS.mount({host, isAdmin: true, appVersion: "release-abcdef", api: {
+      rpc: async () => ({data: null, error: {code: "42501", message: "do not display detail"}})
+    }});
+    const denied = host.querySelectorAll("details")[1];
+    open(denied);
+    await delay();
+    expect(denied.querySelectorAll("article").length === 0 && !denied.textContent.includes("do not display detail"),
+      "database authorization failure exposes no report data");
+    expect(denied.textContent.includes("konnten nicht geladen werden"), "access failure displayed");
+  }
+  check().then(() => result("BUG_REPORT_UI_PASS")).catch(error => result("BUG_REPORT_UI_FAIL: " + error.stack));
+}
+
+test("Roth Vegas bug-report interface in Chromium", () => {
+  const browser = process.env.CHROMIUM || ["chromium", "chromium-browser", "google-chrome"]
+    .find(candidate => spawnSync(candidate, ["--version"], {encoding: "utf8", timeout: 5000}).status === 0);
+  assert.ok(browser, "Set CHROMIUM to a Chromium/Google Chrome executable.");
+  const dir = mkdtempSync(join(tmpdir(), "rv-bug-report-ui-"));
+  try {
+    const html = join(dir, "index.html");
+    writeFileSync(html, `<!doctype html><meta charset="utf-8"><div id="host"></div><pre id="result">pending</pre>
+      <script>${moduleSource}</script><script>(${browserFixture.toString()})();</script>`);
+    const result = spawnSync(browser, ["--headless", "--no-sandbox", "--disable-gpu",
+      "--disable-background-networking", "--no-proxy-server", "--no-first-run",
+      "--user-data-dir=" + join(dir, "browser"), "--virtual-time-budget=5000", "--dump-dom", pathToFileURL(html).href],
+    {encoding: "utf8", timeout: 30000});
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    const status = result.stdout.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
+    assert.equal(status, "BUG_REPORT_UI_PASS");
+  } finally { rmSync(dir, {recursive: true, force: true}); }
+});

@@ -1,0 +1,38 @@
+name: Isolated bug report preview
+on:
+  pull_request:
+    paths:
+      - staging/bug-reports/**
+      - tests/bug-reports-*.mjs
+      - .github/workflows/bug-report-preview.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Install pinned test dependencies
+        run: |
+          npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1 playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Test report privacy and role gates using synthetic data
+        run: |
+          CHROMIUM="$(node -e 'console.log(require("playwright").chromium.executablePath())')"
+          CHROMIUM="$CHROMIUM" node --test tests/bug-reports-db.mjs tests/bug-reports-ui.mjs
+          node --test tests/bug-reports-portal.mjs
+      - name: Verify that the normal build excludes all preview assets
+        run: |
+          sh scripts/build-static.sh
+          test ! -e _site/staging
+          test ! -e _site/bug-reports.js
+          node scripts/build-worker.mjs
+          node --check dist/schule-als-staat-worker.js
+          ! grep -Fq 'submit_bug_report' dist/schule-als-staat-worker.js
