@@ -470,8 +470,14 @@ test("Start puts the student ID first and keeps preview locks out of the action 
    await page.getByRole("heading",{name:"Schülerausweis",exact:true}).waitFor();
    await page.getByRole("navigation",{name:"Mobile Hauptnavigation"}).getByRole("button",{name:"Bereiche"}).click();
    await page.getByRole("heading",{name:"Bereiche",exact:true}).waitFor();
-   assert.equal(await page.locator(".portal-directory [data-nav=pay]").isDisabled(),true);
-   assert.equal(await page.locator(".portal-directory [data-nav=idcard]").isEnabled(),true);
+   assert.equal(await page.locator("main .portal-directory [data-nav=pay]").isDisabled(),true);
+   assert.equal(await page.locator("main .portal-directory [data-nav=idcard]").isEnabled(),true);
+   await page.locator(".search-trigger").click();
+   const search=page.locator("#portal-search");
+   await search.getByRole("searchbox",{name:"Bereiche durchsuchen"}).fill("Schülerausweis");
+   assert.equal(await search.locator("[data-nav=idcard]").isVisible(),true);
+   assert.equal(await search.locator("[data-nav=pay]").isVisible(),false);
+
   }finally{await context.close();}
  });
 });
