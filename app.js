@@ -252,7 +252,7 @@
   function legalReceiptFields(){
     return '<fieldset class="sas-legal-fieldset" aria-describedby="school-legal-help"><legend>Pflichtbestätigungen vor der Nutzung</legend>'+
       '<label class="sas-legal-check"><input type="checkbox" name="notice_read" required> <span>Ich habe die <a href="/datenschutz.html" target="_blank" rel="noopener noreferrer">Datenschutzhinweise (Version 03.11.2026)</a> gelesen und zur Kenntnis genommen.</span></label>'+
-      '<label class="sas-legal-check"><input type="checkbox" name="rules_accepted" required> <span>Ich habe die <a href="/nutzungsregeln.html" target="_blank" rel="noopener noreferrer">Nutzungsregeln (Version 03.11.2026)</a> gelesen und akzeptiere sie.</span></label>'+
+      '<label class="sas-legal-check"><input type="checkbox" name="rules_accepted" required> <span>Ich habe die <a href="/nutzungsregeln.html" target="_blank" rel="noopener noreferrer">Nutzungsregeln (Version 04.12.2026)</a> gelesen und akzeptiere sie.</span></label>'+
       '<p class="field-help" id="school-legal-help">Die Bestätigungen werden mit Konto-ID, Dokumentversionen und Zeitpunkt gespeichert. Das ist keine pauschale Einwilligung in Datenverarbeitung. Freiwillige Datenverarbeitungen werden gesondert geregelt.</p></fieldset>';
   }
   function schoolLegalView(){
@@ -922,7 +922,7 @@
       }
       if(form.id==="school-legal-form"){
         if(data.get("notice_read")!=="on"||data.get("rules_accepted")!=="on")throw Error("Bitte beide Pflichtbestätigungen auswählen.");
-        await rpc("acknowledge_school_legal",{p_notice_read:true,p_rules_accepted:true});
+        await rpc("acknowledge_school_legal_v2",{p_notice_read:true,p_rules_accepted:true,p_notice_version:"2026-11-03",p_rules_version:"2026-12-04"});
         state.legalStatus=await rpc("school_legal_status",{});
         render();showToast("Bestätigung gespeichert.");return;
       }
@@ -932,7 +932,7 @@
           throw Error("Mindestens 12 Zeichen mit Buchstaben und Zahlen oder Sonderzeichen verwenden.");
         if(pw!==String(data.get("repeat")||""))throw Error("Die neuen Passwörter stimmen nicht überein.");
         if(data.get("notice_read")!=="on"||data.get("rules_accepted")!=="on")throw Error("Bitte beide Pflichtbestätigungen auswählen.");
-        await rpc("acknowledge_school_legal",{p_notice_read:true,p_rules_accepted:true});
+        await rpc("acknowledge_school_legal_v2",{p_notice_read:true,p_rules_accepted:true,p_notice_version:"2026-11-03",p_rules_version:"2026-12-04"});
         var changed=await api.auth.updateUser({password:pw});
         if(changed.error)throw changed.error;
         var refreshed=await api.auth.refreshSession();
