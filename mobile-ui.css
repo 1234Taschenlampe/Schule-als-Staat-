@@ -301,3 +301,90 @@
   .bottom-button.active { color:var(--roth-green); font-weight:750; }
   #portal-search { border-radius:10px 10px 0 0; }
 }
+
+
+/* Citizen app design, 04 December 2026. Shared desktop/mobile visual language. */
+:root {
+  --roth-forest:#194d38; --roth-green:#194d38; --roth-ink:#202820;
+  --roth-tint:#e6eee8; --roth-line:#dce3de; --roth-soft:#edf2ee;
+  --ink:#202820; --muted:#59655e; --border:var(--roth-line);
+  --canvas:#f5f6f5; --surface:#fff; --accent:#194d38;
+  --accent-hover:#123c2b; --radius:10px; --control-radius:8px; --shadow:none;
+}
+.app-shell,.main-area { background:var(--canvas); }
+.sidebar,.topbar,.bottom-nav { background:#fff; box-shadow:none; backdrop-filter:none; }
+.sidebar { border-color:var(--border); padding-top:22px; }
+.nav-button { border-radius:6px; color:var(--ink); font-size:14px; }
+.nav-button.active { background:var(--roth-tint); color:var(--accent); }
+.nav-button svg { color:var(--muted); }
+.nav-button.active svg { color:var(--accent); }
+.topbar { height:64px; }
+.topbar-name { color:var(--accent); }
+.content { max-width:1140px; padding-top:26px; }
+.content .page-heading h1 { font-size:clamp(24px,3vw,30px); letter-spacing:-.45px; font-weight:680; }
+.card,.sas-panel { border-radius:10px; box-shadow:none; }
+.btn,.sas-btn { border-radius:8px; }
+.citizen-intro { margin-bottom:14px; }
+.citizen-balance {
+  background:var(--roth-forest); color:#fff; border:0;
+  border-radius:10px; padding:22px 24px; margin:0 0 14px;
+  flex-wrap:wrap; align-items:flex-end; gap:8px 16px;
+}
+.citizen-balance h2 { font-size:13px; color:#d5e5db; font-weight:500; }
+.citizen-balance .stat-value { font-size:clamp(32px,5vw,44px); font-weight:650; margin:7px 0; letter-spacing:-.8px; }
+.citizen-balance .stat-caption { color:#d5e5db; font-size:12px; }
+.citizen-balance .btn.subtle { color:#fff; min-height:44px; padding-inline:0; background:transparent; border-color:transparent; }
+.citizen-balance .btn.subtle:hover { text-decoration:underline; }
+.citizen-actions.citizen-shortcuts {
+  grid-template-columns:repeat(3,minmax(0,1fr)); gap:0;
+  border:1px solid var(--border); border-radius:10px;
+  background:#fff; padding:8px; overflow:hidden;
+}
+.citizen-actions.citizen-shortcuts .citizen-shortcut {
+  min-height:88px; padding:12px 5px; border:0; border-radius:6px;
+  flex-direction:column; justify-content:center; gap:9px; font-size:13px;
+  font-weight:550; text-align:center; line-height:1.35;
+}
+.citizen-shortcuts .citizen-shortcut > svg { width:25px; height:25px; color:var(--accent); }
+.citizen-shortcuts .citizen-shortcut > span:last-child { margin:0; color:var(--ink); font-size:13px; line-height:1.35; overflow-wrap:anywhere; }
+.citizen-actions:not(.citizen-shortcuts) { background:#fff; border:1px solid var(--border); border-radius:10px; padding:0 12px; }
+.citizen-actions:not(.citizen-shortcuts) .citizen-row:last-child { border-bottom:0; }
+.citizen-more .section-heading,.citizen-ledger .section-heading { margin:24px 0 9px; }
+.citizen-more .home-modules,.portal-directory .module-grid {
+  border:1px solid var(--border); border-radius:10px; background:#fff; padding:0 12px;
+}
+.citizen-more .home-modules .module-tile:last-child,.portal-directory .module-tile:last-child { border-bottom:0; }
+.citizen-ledger .list { background:#fff; border:1px solid var(--border); border-radius:10px; padding:14px; }
+#sas-personal-hub:empty { display:none; }
+#sas-personal-hub { border-radius:10px; }
+.pay-methods .card { padding:20px; border:1px solid var(--border); border-radius:10px; }
+.pay-methods .card:first-child { background:var(--roth-forest); border-color:var(--roth-forest); color:#fff; }
+.pay-methods .card:first-child .field-help { color:#d5e5db; }
+.pay-methods .card:first-child .scan-actions .btn.primary { background:#fff; color:var(--accent); border-color:#fff; }
+.pay-methods .card:first-child .scan-actions .btn.pay-secondary { background:#315b49; color:#fff; border-color:#9db3a6; }
+.pay-methods .card:first-child .reader:not(.reader-idle) { background:#fff; color:var(--ink); }
+.pay-methods .card:first-child .reader:not(.reader-idle) * { color:var(--ink); }
+.wallet-hero { background:var(--roth-forest); border-color:var(--roth-forest); }
+.bottom-nav .bottom-button.active { background:transparent; color:var(--accent); }
+.bottom-nav .bottom-button { color:#59655e; }
+.bottom-nav .bottom-button.active .bottom-icon { color:var(--accent); }
+@media(min-width:781px) {
+  .citizen-actions.citizen-shortcuts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .sidebar { flex-basis:220px; }
+}
+@media(max-width:780px) {
+  .topbar { height:58px; }
+  .content { padding:16px 14px calc(96px + env(safe-area-inset-bottom)); }
+  .citizen-intro .page-heading h1 { font-size:23px; margin-bottom:0; }
+  .citizen-balance { padding:18px; }
+  .citizen-actions.citizen-shortcuts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .citizen-actions.citizen-shortcuts .citizen-shortcut { min-height:76px; }
+  .bottom-nav { grid-template-columns:repeat(5,minmax(0,1fr)); border-top:1px solid var(--border); }
+  .bottom-nav .bottom-button { min-height:54px; gap:4px; font-size:11px; }
+  .bottom-nav .bottom-button svg { width:22px; height:22px; }
+  .pay-methods { gap:12px; }
+  .pay-methods .card { padding:17px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .citizen-shortcut,.nav-button,.bottom-button { transition:none; }
+}
