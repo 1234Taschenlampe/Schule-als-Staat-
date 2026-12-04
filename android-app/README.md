@@ -2,7 +2,7 @@
 
 **Status:** native Android-App (APK), frühe Testversion. Noch keine NFC-Zahlung.
 
-Die App öffnet ausschließlich das produktive SaS-Portal in einer abgesicherten Android WebView. Bürgerkonten, offizielle Namen, Rollen und Berechtigungen stammen unverändert aus Supabase. Login und Cookies verbleiben auf dem Gerät; die App besitzt keinen JavaScript-Bridge-Zugang mit Sonderrechten.
+Die WebView öffnet das produktive SaS-Portal. Die getrennte native Bürgerzuordnung verwendet einen gerätegebundenen Offline-Import. Das Portal bezieht Konten und Berechtigungen weiterhin aus Supabase. Login und Cookies verbleiben auf dem Gerät; die App besitzt keinen JavaScript-Bridge-Zugang mit Sonderrechten.
 
 ## Funktionen
 - Anmeldung mit SaS-Zugangsdaten und vorhandene Funktionen der Webseite
@@ -20,9 +20,7 @@ Die aktuelle Android-Admin-Vorschau ist unter [Android-APK direkt herunterladen]
 2. Die heruntergeladene APK öffnen und gegebenenfalls die Installation aus dem Browser erlauben.
 3. Die App installieren und mit den normalen SaS-Zugangsdaten anmelden.
 
-Die Pipeline `.github/workflows/android-app.yml` erstellt die APK bei Änderungen an der Android-App bzw. an der Workflow-Datei. Bei erfolgreichen Builds auf `main` aktualisiert sie die Datei im GitHub-Release `android-admin-preview` unter einer **dauerhaften Download-Adresse**. Die ZIP-Datei im Actions-Artefakt bleibt für technische Tests verfügbar.
-
-**Wichtig:** Es handelt sich weiterhin um ein mit einem temporären Debug-Schlüssel signiertes Test-APK. Ein späterer CI-Build kann sich deshalb nicht wie ein reguläres App-Update über die alte Installation installieren lassen; gegebenenfalls erst die Vorschau deinstallieren. Vor einer produktiven Verteilung ist eine dauerhaft signierte Release-APK erforderlich. Auf iOS/iPadOS können Android-APKs nicht installiert werden. Der öffentliche Release-Link ist kein Zugriffsschutz; die Autorisierung erfolgt weiterhin ausschließlich im Backend.
+Die Pipeline `.github/workflows/android-app.yml` erzeugt ein separat downloadbares Debug-Testartefakt. Die etablierte Release-Datei bleibt bis zur Signatur- und Geräteabnahme erhalten. Für ein In-place-Update ist der Originalschlüssel der installierten APK erforderlich. Die Installations- und Importprüfung steht in [Issue #73 · Lokale Bürgerzuordnung](../docs/ISSUE_73_ROLLOUT.md).
 
 ## Entwickeln
 - Android Studio mit Android SDK 36 und JDK 17

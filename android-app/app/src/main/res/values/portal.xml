@@ -21,4 +21,5 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+    <string name="local_roster">Lokale Bürgerzuordnung</string>
 </resources>
