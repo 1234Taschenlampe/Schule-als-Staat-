@@ -388,3 +388,5 @@
 @media(prefers-reduced-motion:reduce) {
   .citizen-shortcut,.nav-button,.bottom-button { transition:none; }
 }
+
+@media(max-width:780px){.bottom-nav:has(> .bottom-button:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr));}}

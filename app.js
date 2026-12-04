@@ -149,7 +149,7 @@
   navs.push(["apps","Bereiche"],["admin","Administration"],["itsupport","Konten & IT-Support"]);
   function icon(id){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(iconPaths[id]||iconPaths.apps)+'"/></svg>';}
   // Launch preview applies to ordinary members only; existing roles keep their permissions.
-  var previewOpenPages=new Set(["home","apps","idcard","gallery","cardshop","settings"]);
+  var previewOpenPages=new Set(["home","apps","idcard","gallery","settings"]);
   var previewTeaserPages=new Set(["wallet","pay","history","map","rooms","shops","lost",
     "workhours","myjob","applications","updates","bulletin","blog","events","jobs",
     "laws","parties","courts"]);
@@ -171,7 +171,8 @@
     var administrator=isAdminWorkspace();
     if(administrator&&citizenOnlyPages.has(id))return false;
     var operator=Boolean(state.schoolRoles?.operator);
-    var pupilPages=["home","apps","idcard","gallery","cardshop","wallet","pay","history","map","rooms","shops","lost","settings","workhours","myjob","applications","updates"];
+    if(id==="cardshop")return operator&&Boolean(window.SAS_CARD_SHOP);
+    var pupilPages=["home","apps","idcard","gallery","wallet","pay","history","map","rooms","shops","lost","settings","workhours","myjob","applications","updates"];
     // ViSA is paused for all roles, including admins. Keep the implementation for later reuse.
     if(id==="visa"||id==="guestvisa")return false;
     if(id==="votes"&&!administrator)return false;
@@ -206,7 +207,7 @@
   function nav(isMobile){
     if(isMobile){
       // Only actionable destinations belong in the dock. Locked areas stay in the directory.
-      var tabs=isAdminWorkspace()?["home","apps","admin","attendance","settings"]:isPreviewMember()?["home","apps","idcard","cardshop","settings"]:
+      var tabs=isAdminWorkspace()?["home","apps","admin","attendance","settings"]:isPreviewMember()?["home","apps","idcard","settings"]:
         ["home","apps","pay","idcard","settings"];
       return tabs.filter(allowed).map(function(id){return navButton(id,true);}).join("");
     }
@@ -680,7 +681,7 @@
     }
     if((state.page==="cardshop"||state.page==="cardorders")&&window.SAS_CARD_SHOP){
       mount('<div id="sas-cardshop-root"></div>');
-      window.SAS_CARD_SHOP.show({api:api,user:state.user,profile:state.profile,target:document.getElementById("sas-cardshop-root")}).catch(fail);
+      window.SAS_CARD_SHOP.show({api:api,user:state.user,profile:state.profile,schoolRoles:state.schoolRoles,page:state.page,target:document.getElementById("sas-cardshop-root")}).catch(fail);
       return;
     }
     if(state.page==="shopmanage"&&window.SAS_SHOPS){
