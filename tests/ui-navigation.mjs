@@ -26,12 +26,12 @@ test('dashboard and portal have usable role-aware navigation without exposing pr
  for(const role of ['member','cashier','admin']){
   const x=await launch(role,'Alex <Beispiel>');
   assert.doesNotMatch(x.root.innerHTML,/Alex (?:&lt;|<)Beispiel/);
-  assert.match(x.root.innerHTML,role==='member'?/Dein Zugang ist eingerichtet/:role==='admin'?/Verwaltungsübersicht/:/Übersicht/);
+  assert.match(x.root.innerHTML,role==='admin'?/Verwaltungsübersicht/:/<h1>Start<\/h1>/);
   assert.doesNotMatch(x.root.innerHTML,/NaN|\.\/portal\/|V4 ·/);
   assert.equal(x.root.innerHTML.includes('data-nav="admin"'),role==='admin');
   assert.equal(x.root.innerHTML.includes('data-nav="register"'),role!=='member');
   await x.click('apps');
-  assert.match(x.root.innerHTML,/Alle Bereiche/);
+  assert.match(x.root.innerHTML,/<h1>Bereiche<\/h1>/);
   for(const id of ['idcard','gallery','cardshop'])assert.equal(x.root.innerHTML.includes('data-nav="'+id+'"'),role!=='admin',id);
   for(const id of ['map','rooms','shops','lost'])assert.match(x.root.innerHTML,new RegExp('data-nav="'+id+'"'));
   assert.equal(x.root.innerHTML.includes('data-nav="votes"'),role==='admin');
@@ -39,7 +39,7 @@ test('dashboard and portal have usable role-aware navigation without exposing pr
   for(const id of ['bulletin','blog','events','jobs','laws','parties','courts']){
    assert.equal(x.root.innerHTML.includes('data-nav="'+id+'"'),role==='admin'||role==='member',id+' navigation preview mismatch');
   }
-  if(role==='member'){await x.click('admin');assert.match(x.root.innerHTML,/Alle Bereiche/);}
+  if(role==='member'){await x.click('admin');assert.match(x.root.innerHTML,/<h1>Bereiche<\/h1>/);}
  }
 });
 test('prelaunch preview locks student modules but keeps ID and account settings reachable',async()=>{
@@ -51,9 +51,9 @@ test('prelaunch preview locks student modules but keeps ID and account settings 
  await x.click('apps');
  assert.match(x.root.innerHTML,/data-nav="map"[^>]*disabled aria-disabled="true"/);
  await x.click('map'); // simulated direct click cannot bypass the route guard
- assert.match(x.root.innerHTML,/Alle Bereiche/);
+ assert.match(x.root.innerHTML,/<h1>Bereiche<\/h1>/);
  await x.click('votes');
- assert.match(x.root.innerHTML,/Alle Bereiche/);
+ assert.match(x.root.innerHTML,/<h1>Bereiche<\/h1>/);
  await x.click('idcard');
  assert.match(x.document.title,/Schülerausweis/);
  assert.match(x.featureRoot.innerHTML,/Schülerausweis/);
@@ -63,10 +63,10 @@ test('prelaunch preview locks student modules but keeps ID and account settings 
 test('administrator voting policy remains in place while pupil IDs stay available',async()=>{
  class AfterNikolausmarkt extends Date { static now(){return Date.parse('2026-11-26T00:00:00Z');} }
  const x=await launch('member','ui@example.test',false,{operator:false,jobs:[]},AfterNikolausmarkt);
- assert.match(x.root.innerHTML,/Dein Schülerausweis ist verfügbar/);
+ assert.match(x.root.innerHTML,/class="citizen-row" data-nav="idcard"/);
  assert.doesNotMatch(x.root.innerHTML,/data-nav="votes"/);
  await x.click('votes');
- assert.match(x.root.innerHTML,/Dein Zugang ist eingerichtet/);
+ assert.match(x.root.innerHTML,/<h1>Start<\/h1>/);
  await x.click('idcard');
  assert.match(x.document.title,/Schülerausweis/);
  const cashier=await launch('cashier','ui@example.test',false,{operator:false,jobs:[]},AfterNikolausmarkt);

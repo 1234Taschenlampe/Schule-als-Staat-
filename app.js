@@ -29,7 +29,7 @@
   var openPortalAfterLogin=false; // No old V3 demo portal; all live features are integrated.
   if(deepLink)state.page="pay";
   var units=String(cfg.currencyLabel||"Einheiten");
-  var navs=[["home","Übersicht"],["wallet","Mein Konto"],["pay","Bezahlen"],["register","Kasse"],["history","Verlauf"],["votes","Abstimmungen"],["settings","Einstellungen"]];
+  var navs=[["home","Start"],["wallet","Mein Konto"],["pay","Bezahlen"],["register","Kasse"],["history","Verlauf"],["votes","Abstimmungen"],["settings","Einstellungen"]];
   if(window.SAS_FEATURES)navs.splice(navs.length-1,0,...window.SAS_FEATURES.navigation.map(function(n){return [n[0],n[1]];}));
   if(window.SAS_SCHOOL_ROLES)navs.splice(navs.length-1,0,["roles","Berufe & Rollen"]);
   navs.splice(navs.length-1,0,["myjob","Mein Beruf"],["applications","Meine Anträge"],["updates","Mitteilungen"]);
@@ -212,21 +212,25 @@
     }
     return navButton("home")+navigationGroups().map(function(g){return '<div class="nav-group"><div class="nav-kicker">'+g[0]+'</div>'+g[1].filter(visible).map(function(id){return navButton(id);}).join("")+'</div>';}).join("");
   }
+  function moduleRow(id){
+    var locked=previewLocked(id),description=descriptions[id]||"";
+    return '<button type="button" class="module-tile'+(locked?' sas-preview-locked':'')+
+      '" data-nav="'+id+'" data-module-search="'+esc((label(id)+' '+description).toLowerCase())+'"'+
+      (locked?' disabled aria-disabled="true"':'')+'><span class="module-icon">'+icon(id)+
+      '</span><span class="module-copy"><strong>'+esc(label(id))+'</strong>'+
+      (locked||description?'<span>'+esc(locked?'Noch nicht freigeschaltet':description)+'</span>':'')+
+      '</span><span class="module-arrow" aria-hidden="true">'+(locked?icon("lock"):'›')+'</span></button>';
+  }
   function moduleGrid(){
     return navigationGroups().map(function(g){
-      return '<section class="module-group" data-module-group><div class="section-heading"><h2>'+g[0]+'</h2></div><div class="module-grid">'+
-        g[1].filter(visible).map(function(id){
-          var locked=previewLocked(id);
-          return '<button type="button" class="module-tile'+(locked?' sas-preview-locked':'')+
-            '" data-nav="'+id+'" data-module-search="'+esc((label(id)+' '+descriptions[id]).toLowerCase())+'"'+
-            (locked?' disabled aria-disabled="true" title="Wird später freigeschaltet"':'')+
-            '><span class="module-icon">'+icon(id)+'</span><span class="module-copy"><strong>'+esc(label(id))+
-            '</strong><span>'+esc(locked?'Noch nicht freigeschaltet':descriptions[id])+
-            '</span></span><span class="module-arrow" aria-hidden="true">'+(locked?icon("lock"):'→')+'</span></button>';
-        }).join("")+'</div></section>';
+      var pages=g[1].filter(visible);
+      return pages.length?'<section class="module-group" data-module-group><div class="section-heading"><h2>'+esc(g[0])+
+        '</h2></div><div class="module-grid">'+pages.map(moduleRow).join("")+'</div></section>':"";
     }).join("");
   }
-  function appDirectory(){return header("SCHULE ALS STAAT","Alle Bereiche",isPreviewMember()?"Dein Schülerausweis ist verfügbar. Weitere Bereiche werden später freigeschaltet.":"Alle verfügbaren Bereiche im Überblick.")+moduleGrid();}
+  function appDirectory(){
+    return '<div class="page-heading"><h1>Bereiche</h1></div><div class="portal-directory">'+moduleGrid()+'</div>';
+  }
   function searchDialog(){return '<dialog id="portal-search" aria-labelledby="portal-search-title"><div class="dialog-head"><h2 id="portal-search-title">Bereich öffnen</h2><button type="button" class="icon-btn" data-action="close-search" aria-label="Suche schließen">×</button></div><label class="search-field">'+icon("search")+'<input id="module-query" type="search" placeholder="Ausweis, Raum, Veranstaltung …" autocomplete="off" aria-label="Bereiche durchsuchen"></label><div class="dialog-results"><div class="sas-global-results" id="sas-global-results" role="status" hidden></div>'+moduleGrid()+'<p class="empty search-empty" hidden>Kein passender Bereich. Versuche einen anderen Suchbegriff.</p></div></dialog>';}
   function mount(content){
     var first=(state.profile&&state.profile.display_name||"S").slice(0,2).toUpperCase();
@@ -359,16 +363,32 @@
           }).join("")+'</ul></section>';
         }).join("")+'</div>';
     }
+    var intro='<div class="dashboard-intro citizen-intro"><div class="page-heading"><h1>Start</h1></div>'+projectFlag()+'</div>';
+    var entries=["shops","map","events","lost","bulletin","rooms","blog"].filter(allowed);
+    var actions='<section class="citizen-actions" aria-label="Wichtige Funktionen">'+
+      '<button type="button" class="citizen-row" data-nav="idcard">'+icon("idcard")+
+      '<span>Schülerausweis</span><span aria-hidden="true">›</span></button>'+
+      (allowed("pay")?'<button type="button" class="citizen-row" data-nav="pay">'+icon("pay")+
+      '<span>Bezahlen</span><span aria-hidden="true">›</span></button>':"")+
+      (allowed("register")?'<button type="button" class="citizen-row" data-nav="register">'+icon("register")+
+      '<span>QR erstellen</span><span aria-hidden="true">›</span></button>':
+      allowed("shopmanage")?'<button type="button" class="citizen-row" data-nav="shopmanage">'+icon("shops")+
+      '<span>Zur Shopkasse</span><span aria-hidden="true">›</span></button>':"")+'</section>';
     if(isPreviewMember()){
-      return '<div class="dashboard-intro">'+header("VORSCHAU","Dein Zugang ist eingerichtet","Dein Schülerausweis ist verfügbar. Gesperrte Bereiche erkennst du am Schloss.")+projectFlag()+'</div>'+
-        '<div class="overview-grid sas-preview-cards">'+
-        '<section class="card overview-card preview-idcard"><div class="card-header"><span class="module-icon">'+icon("idcard")+'</span></div><h2>Dein Schülerausweis</h2><p class="details">Hier findest du deinen persönlichen Ausweis-QR.</p><button class="btn" data-nav="idcard">Ausweis öffnen</button></section></div>'+
-        '<div class="section-heading"><div><h2>Bereiche</h2></div></div>'+moduleGrid();
+      return intro+actions+'<p class="citizen-preview"><strong>Vorschau:</strong> Andere Funktionen werden später freigeschaltet.</p>'+
+        '<button type="button" class="btn subtle citizen-more" data-nav="apps">Bereiche ansehen <span aria-hidden="true">›</span></button>';
     }
-    var dateLabel=new Intl.DateTimeFormat("de-DE",{weekday:"long",day:"numeric",month:"long"}).format(new Date());
-    return '<div class="dashboard-intro"><div>'+header(dateLabel,"Übersicht","Zeig deinen Ausweis oder prüfe dein Guthaben.")+'</div>'+projectFlag()+'</div>'+
-      '<div class="overview-grid"><section class="card overview-card"><div class="card-header"><span class="module-icon">'+icon("idcard")+'</span><span class="pill">Persönlich</span></div><h2>Dein Schülerausweis</h2><p class="details">Hier findest du deinen persönlichen Ausweis-QR.</p><button class="btn" data-nav="idcard">Ausweis öffnen <span aria-hidden="true">→</span></button></section><section class="card overview-card balance-card"><div class="card-header"><span class="module-icon">'+icon("wallet")+'</span><span class="pill">Schulwährung</span></div><div class="stat-label">Dein Guthaben</div><div class="stat-value">'+cashFmt(state.wallet.balance_cents)+'</div><p class="stat-caption">Schulwährung · mit Euro erwerbbar</p>'+paymentShortcuts(false)+'</section></div>'+
-      '<section id="sas-personal-hub" aria-label="Persönliche Schnellzugriffe"><p class="sas-hub-note">Schnellzugriffe laden …</p></section><div class="section-heading"><div><h2>Weitere Bereiche</h2></div><button class="btn subtle" data-nav="apps">Alle Bereiche →</button></div><div class="home-modules">'+["bulletin","events","map","rooms","lost","blog"].filter(allowed).map(function(id){return '<button class="module-tile" data-nav="'+id+'"><span class="module-icon">'+icon(id)+'</span><span class="module-copy"><strong>'+esc(label(id))+'</strong><span>'+esc(descriptions[id])+'</span></span><span class="module-arrow" aria-hidden="true">→</span></button>';}).join("")+'</div><div class="section-heading"><h2>Letzte Kontobewegungen</h2><button class="btn subtle" data-nav="wallet">Zum Konto →</button></div><section class="card">'+latest(4)+'</section>';
+    return intro+'<section class="citizen-balance" aria-labelledby="citizen-balance-title"><div>'+
+      '<h2 id="citizen-balance-title">Guthaben</h2><p class="stat-value">'+cashFmt(state.wallet.balance_cents)+
+      '</p><p class="stat-caption">Schulwährung · mit Euro erwerbbar</p></div>'+
+      '<button type="button" class="btn subtle" data-nav="wallet">Zum Konto <span aria-hidden="true">›</span></button></section>'+actions+
+      (entries.length?'<section class="citizen-more"><div class="section-heading"><h2>Weitere Bereiche</h2>'+
+      '<button type="button" class="btn subtle" data-nav="apps">Alle Bereiche <span aria-hidden="true">›</span></button></div>'+
+      '<div class="home-modules">'+entries.map(moduleRow).join("")+'</div></section>':"")+
+      '<section id="sas-personal-hub" aria-label="Persönliche Schnellzugriffe"></section>'+
+      '<section class="citizen-ledger"><div class="section-heading"><h2>Letzte Buchungen</h2>'+
+      '<button type="button" class="btn subtle" data-nav="history">Alle Buchungen <span aria-hidden="true">›</span></button></div>'+
+      latest(4)+'</section>';
   }
   function paymentShortcuts(includeWallet){
     return '<div class="payment-shortcuts">'+btn(icon("pay")+" Bezahlen","to-pay")+
@@ -428,12 +448,12 @@
   function pay(){
     var receive=allowed("register")?'<section class="card payment-next"><div><h2>Zahlung anfordern</h2><p class="details">Erstelle einen QR-Code und Zahlungslink für deine Kasse.</p></div>'+btn("QR erstellen","to-register","pay-secondary")+'</section>':
       allowed("shopmanage")?'<section class="card payment-next"><div><h2>Im Shop verkaufen</h2><p class="details">Erstelle den Zahlungs-QR direkt aus dem Warenkorb.</p></div>'+btn("Zur Shopkasse","to-shopmanage","pay-secondary")+'</section>':"";
-    return header("SCHULWÄHRUNG","Bezahlen","Scanne den QR-Code der Kasse oder öffne ihren Zahlungslink. Dein Ausweis-QR ist nicht zum Bezahlen gedacht.")+
-      (state.invoice?invoiceCard():'<div class="grid two payment-grid"><section class="card"><div class="card-header"><h2>QR-Code scannen</h2><span class="module-icon">'+icon("pay")+'</span></div>'+
-      '<div class="reader" id="qr-reader"><div class="scanner-idle">'+icon("pay")+'<span>Die Kamera ist aus.</span></div></div>'+
+    return header("SCHULWÄHRUNG","Bezahlen","Nutze den QR-Code oder Zahlungslink der Kasse. Dein Ausweis-QR ist kein Zahlungs-QR.")+
+      (state.invoice?invoiceCard():'<div class="grid two payment-grid pay-methods"><section class="card"><div class="card-header"><h2>QR-Code scannen</h2></div>'+
+      '<div class="reader reader-idle" id="qr-reader"></div>'+
       '<div class="scan-actions">'+btn("Kamera starten","scan-start")+' '+btn("Stoppen","scan-stop","pay-secondary")+' '+btn("QR-Bild wählen","scan-pick","pay-secondary")+
       '<input id="scan-file" type="file" accept="image/*" hidden></div><p class="field-help">Die Kamera startet erst nach deiner Freigabe. Es werden keine Videos gespeichert.</p>'+nfcControls("read")+'</section>'+
-      '<section class="card"><div class="card-header"><h2>Mit einem Link bezahlen</h2><span class="module-icon">'+icon("wallet")+'</span></div>'+
+      '<section class="card"><div class="card-header"><h2>Zahlungslink öffnen</h2></div>'+
       '<form id="manual-form"><div class="form-group"><label for="code">Zahlungslink oder QR-Inhalt</label><input class="field" id="code" name="code" required placeholder="Link hier einfügen" autocomplete="off" autocapitalize="off" spellcheck="false"></div>'+
       '<button type="submit" class="btn pay-secondary full">Zahlung öffnen</button></form></section></div>'+receive);
   }
@@ -735,6 +755,7 @@
   async function stopScanner(){
     scannerSequence++;
     var sc=state.scanner;state.scanner=null;state.scanning=false;
+    if(sc)document.getElementById("qr-reader")?.classList.add("reader-idle");
     await releaseScanner(sc);
   }
   async function scanStart(){
@@ -742,6 +763,7 @@
     if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Error("Kamerazugriff braucht eine direkte HTTPS-Website.");
     if(!window.Html5Qrcode)throw Error("Scannerbibliothek nicht geladen. QR-Bild oder Link verwenden.");
     var node=document.getElementById("qr-reader");if(!node)return;
+    node.classList.remove("reader-idle");
     node.replaceChildren();
     var reader=new window.Html5Qrcode("qr-reader"),token=++scannerSequence;
     state.scanner=reader;
@@ -766,6 +788,7 @@
     await stopScanner();
     var node=document.getElementById("qr-reader");if(!node)return;
     var seq=++scannerSequence;
+    node.classList.remove("reader-idle");
     node.replaceChildren();
     var qr=new window.Html5Qrcode("qr-reader");
     try{var value=await qr.scanFile(file,true);if(seq===scannerSequence&&state.page==="pay")await openInvoice(value);}
