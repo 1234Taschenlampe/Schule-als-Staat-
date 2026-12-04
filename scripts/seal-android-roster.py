@@ -31,6 +31,8 @@ def validate(source):
         raise ValueError("Invalid source")
     records = []
     ids = set()
+    numbers = set()
+    card_codes = set()
     for row in rows:
         login = row["login_id"]
         if not LOGIN.fullmatch(login) or login in ids:
@@ -46,6 +48,19 @@ def validate(source):
             ):
                 raise ValueError("Invalid name")
             record[field] = name
+        for field, pattern, unique in (
+            ("local_number", r"[0-9]{5}", numbers),
+            ("class_label", r"[A-Z0-9 ]{1,16}", None),
+            ("card_code", r"[a-f0-9]{16}|[a-f0-9]{48}", card_codes),
+        ):
+            if field not in row:
+                continue
+            value = row[field]
+            if not re.fullmatch(pattern, value) or (unique is not None and value in unique):
+                raise ValueError("Invalid or duplicate lookup field")
+            if unique is not None:
+                unique.add(value)
+            record[field] = value
         records.append(record)
     return records
 

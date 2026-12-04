@@ -86,8 +86,7 @@ final class LocalRoster {
         }
     }
 
-    List<Entry> importOnce(InputStream source) throws Exception {
-        if (exists()) throw new IOException("Roster already provisioned");
+    List<Entry> importTransfer(InputStream source) throws Exception {
         byte[] sealed = readBounded(source);
         List<Entry> entries = decrypt(sealed, true);
         FileOutputStream output = file.startWrite();
@@ -158,19 +157,31 @@ final class LocalRoster {
         long now = System.currentTimeMillis();
         long issued = roster.getLong("issued_ms");
         if (importing && (issued > now || issued < now - TRANSFER_LIFETIME_MS)) {
-            throw new IOException("Expired roster transfer");
+            throw new ExpiredTransferException();
         }
         JSONArray rows = roster.getJSONArray("citizens");
         if (rows.length() != EXPECTED_COUNT) throw new IOException("Incomplete roster");
         List<Entry> entries = new ArrayList<>(EXPECTED_COUNT);
         Set<String> ids = new HashSet<>();
+        Set<String> numbers = new HashSet<>();
+        Set<String> cardCodes = new HashSet<>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.getJSONObject(i);
             String login = row.getString("login_id");
             if (!LOGIN.matcher(login).matches() || !ids.add(login)) {
                 throw new IOException("Invalid or duplicate identifier");
             }
-            entries.add(new Entry(readName(row, "first_name"), readName(row, "last_name"), login));
+            String number = row.optString("local_number");
+            String group = row.optString("class_label");
+            String cardCode = row.optString("card_code").toLowerCase(Locale.ROOT);
+            if ((!number.isEmpty() && (!number.matches("[0-9]{5}") || !numbers.add(number)))
+                    || (!group.isEmpty() && !group.matches("[A-Z0-9 ]{1,16}"))
+                    || (!cardCode.isEmpty() && (!cardCode.matches("[a-f0-9]{16}|[a-f0-9]{48}")
+                            || !cardCodes.add(cardCode)))) {
+                throw new IOException("Invalid local lookup fields");
+            }
+            entries.add(new Entry(readName(row, "first_name"), readName(row, "last_name"),
+                    login, number, group, cardCode));
         }
         return entries;
     }
@@ -192,18 +203,26 @@ final class LocalRoster {
                 .toLowerCase(Locale.ROOT).replace("ß", "ss");
     }
 
+    static final class ExpiredTransferException extends IOException {}
+
     static final class Entry {
         final String firstName;
         final String lastName;
         final String login;
         final String account;
+        final String number;
+        final String group;
+        private final String cardCode;
         private final String fullName;
         private final String reversedName;
 
-        Entry(String firstName, String lastName, String login) {
+        Entry(String firstName, String lastName, String login, String number, String group, String cardCode) {
             this.firstName = firstName;
             this.lastName = lastName;
             this.login = login;
+            this.number = number;
+            this.group = group;
+            this.cardCode = cardCode;
             this.account = login.substring(4).toLowerCase(Locale.ROOT) + SUFFIX;
             this.fullName = normalize(firstName + " " + lastName);
             this.reversedName = normalize(lastName + " " + firstName);
@@ -211,7 +230,16 @@ final class LocalRoster {
 
         boolean matches(String query) {
             return fullName.contains(query) || reversedName.contains(query)
-                    || login.toLowerCase(Locale.ROOT).contains(query) || account.contains(query);
+                    || login.toLowerCase(Locale.ROOT).contains(query)
+                    || account.contains(query) || number.startsWith(query);
+        }
+
+        boolean matchesQr(String value) {
+            String code = value.trim().toLowerCase(Locale.ROOT);
+            if (code.startsWith("sas-id:")) code = code.substring(7);
+            return login.equalsIgnoreCase(code) || account.equals(code)
+                    || (!number.isEmpty() && number.equals(code))
+                    || (!cardCode.isEmpty() && cardCode.equals(code));
         }
     }
 }

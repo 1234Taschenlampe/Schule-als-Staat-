@@ -40,7 +40,12 @@ def unwrap(key, envelope):
 
 class TransferTests(unittest.TestCase):
     def test_roundtrip_authentication_and_minimization(self):
-        rows = tool["validate"](json.dumps(fixture()))
+        data = fixture()
+        data["citizens"][0].update(class_label="5A", local_number="51001", card_code="a" * 16)
+        rows = tool["validate"](json.dumps(data))
+        self.assertEqual(rows[0]["class_label"], "5A")
+        self.assertEqual(rows[0]["local_number"], "51001")
+        self.assertEqual(rows[0]["card_code"], "a" * 16)
         device = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         envelope = tool["seal"](rows, device.public_key())
         self.assertTrue(envelope.startswith(HEADER))
@@ -55,7 +60,7 @@ class TransferTests(unittest.TestCase):
             unwrap(device, envelope[:-1] + bytes([envelope[-1] ^ 1]))
 
     def test_rejects_incomplete_duplicate_and_mismatched_records(self):
-        for invalid in ("incomplete", "duplicate", "mismatch", "control_character"):
+        for invalid in ("incomplete", "duplicate", "mismatch", "control_character", "duplicate_number"):
             with self.subTest(invalid=invalid):
                 data = fixture()
                 rows = data["citizens"]
@@ -65,6 +70,8 @@ class TransferTests(unittest.TestCase):
                     rows[-1] = copy.copy(rows[0])
                 elif invalid == "mismatch":
                     rows[0]["email"] = "fiktiv@example.test"
+                elif invalid == "duplicate_number":
+                    rows[0]["local_number"] = rows[1]["local_number"] = "51001"
                 else:
                     rows[0]["first_name"] = "Test\u202e"
                 with self.assertRaises(ValueError):

@@ -17,7 +17,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.google.zxing.integration.android.IntentIntegrator;
+import com.google.zxing.integration.android.IntentResult;
+
 import java.io.InputStream;
+import java.security.InvalidKeyException;
 import java.util.Collections;
 import java.util.List;
 
@@ -32,8 +36,10 @@ public final class LocalRosterActivity extends Activity {
     private TextView results;
     private final StringBuilder search = new StringBuilder();
     private TextView queryLabel;
+    private TextView summary;
     private List<LocalRoster.Entry> entries = Collections.emptyList();
     private Uri pendingImport;
+    private String pendingQr;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -61,12 +67,14 @@ public final class LocalRosterActivity extends Activity {
     private void showLocked(String message) {
         entries = Collections.emptyList();
         results = null;
+        summary = null;
         queryLabel = null;
         search.setLength(0);
         content.removeAllViews();
         label("Lokale Bürgerzuordnung");
         if (message != null) label(message);
         button("Mit Gerätesperre öffnen", () -> authenticate(UNLOCK));
+        button("Importdatei auswählen", this::pickTransfer);
     }
 
     private void authenticate(int request) {
@@ -90,12 +98,23 @@ public final class LocalRosterActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        IntentResult scan = IntentIntegrator.parseActivityResult(request, result, data);
+        if (scan != null) {
+            String value = scan.getContents();
+            if (value != null && value.length() <= 100) {
+                pendingQr = value;
+                authenticate(UNLOCK);
+            }
+            return;
+        }
         if (request == PICK_TRANSFER) {
             Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
             if (uri == null) return;
+            String provider = uri.getAuthority();
             if (!"content".equals(uri.getScheme())
-                    || !"com.android.externalstorage.documents".equals(uri.getAuthority())) {
-                showLocked("Bitte wähle die verschlüsselte Datei im lokalen Gerätespeicher.");
+                    || (!"com.android.externalstorage.documents".equals(provider)
+                        && !"com.android.providers.downloads.documents".equals(provider))) {
+                showLocked("Wähle die Datei unter Downloads oder im internen Gerätespeicher.");
                 return;
             }
             pendingImport = uri;
@@ -105,6 +124,8 @@ public final class LocalRosterActivity extends Activity {
         if (request != UNLOCK && request != CONFIRM_IMPORT) return;
         Uri source = pendingImport;
         pendingImport = null;
+        String scanned = pendingQr;
+        pendingQr = null;
         if (result != RESULT_OK) {
             showLocked("Gerätebestätigung abgebrochen.");
             return;
@@ -113,15 +134,22 @@ public final class LocalRosterActivity extends Activity {
             if (request == CONFIRM_IMPORT && source != null) {
                 try (InputStream input = getContentResolver().openInputStream(source)) {
                     if (input == null) throw new IllegalArgumentException("Unreadable transfer");
-                    showSearch(roster.importOnce(input));
+                    showSearch(roster.importTransfer(input));
                 }
             } else if (roster.exists()) {
                 showSearch(roster.open());
+                if (scanned != null) showCard(scanned);
             } else {
                 showEnrollment(roster.enrollmentKey());
             }
+        } catch (LocalRoster.ExpiredTransferException expired) {
+            showLocked("Diese Importdatei ist abgelaufen. Wähle eine neue Datei aus.");
+        } catch (InvalidKeyException invalidKey) {
+            showLocked("Der Geräteschlüssel ist gesperrt oder fehlt. Öffne die Zuordnung erneut.");
+        } catch (javax.crypto.BadPaddingException wrongKey) {
+            showLocked("Die Datei passt nicht zum Geräteschlüssel oder ist beschädigt.");
         } catch (Exception ignored) {
-            showLocked("Die Zuordnung konnte nicht geöffnet oder importiert werden.");
+            showLocked("Import oder Öffnen fehlgeschlagen. Prüfe, ob du die .sas-Datei gewählt hast.");
         }
     }
 
@@ -133,26 +161,51 @@ public final class LocalRosterActivity extends Activity {
             ClipboardManager clipboard = getSystemService(ClipboardManager.class);
             clipboard.setPrimaryClip(ClipData.newPlainText("Öffentlicher Geräteschlüssel", publicKey));
         });
-        button("Verschlüsselte Zuordnung importieren", () -> {
-            Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/octet-stream")
-                    .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-            try {
-                startActivityForResult(pick, PICK_TRANSFER);
-            } catch (ActivityNotFoundException ignored) {
-                showLocked("Auf diesem Gerät ist keine lokale Dateiauswahl verfügbar.");
+        button("Verschlüsselte Zuordnung importieren", this::pickTransfer);
+    }
+
+    private void pickTransfer() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        try {
+            startActivityForResult(pick, PICK_TRANSFER);
+        } catch (ActivityNotFoundException ignored) {
+            showLocked("Auf diesem Gerät ist keine lokale Dateiauswahl verfügbar.");
+        }
+    }
+
+    private void scanCard() {
+        new IntentIntegrator(this)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Schulausweis vor die Kamera halten")
+                .setBeepEnabled(false)
+                .setBarcodeImageEnabled(false)
+                .initiateScan();
+    }
+
+    private void showCard(String code) {
+        for (LocalRoster.Entry entry : entries) {
+            if (entry.matchesQr(code)) {
+                // Keep the scan result above the keypad.
+                summary.setText(describe(entry));
+                return;
             }
-        });
+        }
+        summary.setText(
+                "Keine lokale Zuordnung für diesen QR-Code. Suche nach der Nummer oder Bürgerkennung.");
     }
 
     private void showSearch(List<LocalRoster.Entry> opened) {
         entries = opened;
         content.removeAllViews();
         label("Lokale Bürgerzuordnung");
-        label(opened.size() + " Zuordnungen auf diesem Gerät");
+        summary = label(opened.size() + " Zuordnungen auf diesem Gerät");
+        button("QR-Code scannen", this::scanCard);
+        button("Importdatei aktualisieren", this::pickTransfer);
         button("Sperren", () -> showLocked(null));
-        queryLabel = label("Name oder Bürgerkennung");
+        queryLabel = label("Name, Nummer oder Bürgerkennung");
         // The local keypad keeps the query out of third-party input methods.
         for (String keys : new String[]{"1234567890", "QWERTZUIOP", "ASDFGHJKL", "YXCVBNM-"}) {
             LinearLayout row = new LinearLayout(this);
@@ -189,7 +242,7 @@ public final class LocalRosterActivity extends Activity {
     }
 
     private void refreshQuery() {
-        queryLabel.setText(search.length() == 0 ? "Name oder Bürgerkennung" : search.toString());
+        queryLabel.setText(search.length() == 0 ? "Name, Nummer oder Bürgerkennung" : search.toString());
         render(LocalRoster.normalize(search.toString().trim()));
     }
 
@@ -207,10 +260,16 @@ public final class LocalRosterActivity extends Activity {
                 text.append("Bitte grenze die Suche weiter ein.");
                 break;
             }
-            text.append(entry.firstName).append(' ').append(entry.lastName).append('\n')
-                    .append(entry.login).append('\n').append(entry.account).append("\n\n");
+            text.append(describe(entry)).append("\n\n");
         }
         results.setText(count == 0 ? "Keine Zuordnung gefunden." : text.toString());
+    }
+
+    private String describe(LocalRoster.Entry entry) {
+        StringBuilder text = new StringBuilder(entry.firstName).append(' ').append(entry.lastName);
+        if (!entry.group.isEmpty()) text.append("\nKlasse / Gruppe: ").append(entry.group);
+        if (!entry.number.isEmpty()) text.append("\nNummer: ").append(entry.number);
+        return text.append('\n').append(entry.login).append('\n').append(entry.account).toString();
     }
 
     private TextView label(String text) {
