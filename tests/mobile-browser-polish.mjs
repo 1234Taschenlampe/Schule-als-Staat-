@@ -358,7 +358,13 @@ test("the original green and white flag is visible at sign-in and on Start",asyn
     });
     assert.equal(size,550);
     assert.ok(flagWidth>=60&&flagHeight>=35);
-    if(loggedIn&&width<781)assert.equal(await page.locator(".bottom-button.active .bottom-icon").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(25, 100, 65)");
+    if(loggedIn&&width<781){
+     const active=page.locator(".bottom-button.active");
+     assert.equal(await active.getAttribute("aria-current"),"page");
+     assert.equal(await active.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(231, 242, 233)");
+     assert.equal(await active.locator(".bottom-icon").evaluate(el=>getComputedStyle(el).color),"rgb(25, 100, 65)");
+     assert.equal(await page.locator(".bottom-button:not(.active) .bottom-icon").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+    }
     if(width===390&&process.env.ROTH_FLAG_PREVIEW){
      await page.screenshot({path:process.env.ROTH_FLAG_PREVIEW+(loggedIn?"-start.png":"-login.png"),animations:"disabled",scale:"css"});
     }
@@ -434,5 +440,55 @@ test("NFC pilot is off by default, never submits a payment when reading a tag",a
    }
    await context.close();
   }
+ });
+});
+
+test("Start puts the student ID first and keeps preview locks out of the action list",async()=>{
+ await withBrowser(async(browser,origin)=>{
+  const {context,page}=await openPage(browser,origin,320,true);
+  try{
+   assert.equal(await page.locator("main h1").textContent(),"Start");
+   const links=page.locator(".citizen-actions button");
+   assert.deepEqual(await links.allTextContents(),["Schülerausweis›"]);
+   assert.equal(await page.locator("main .module-tile").count(),0);
+   const id=links.first();
+   await id.focus();
+   assert.ok(await id.evaluate(button=>button.matches(":focus-visible")));
+   await page.keyboard.press("Enter");
+   await page.getByRole("heading",{name:"Schülerausweis",exact:true}).waitFor();
+   await page.getByRole("navigation",{name:"Mobile Hauptnavigation"}).getByRole("button",{name:"Bereiche"}).click();
+   await page.getByRole("heading",{name:"Bereiche",exact:true}).waitFor();
+   assert.equal(await page.locator(".portal-directory [data-nav=pay]").isDisabled(),true);
+   assert.equal(await page.locator(".portal-directory [data-nav=idcard]").isEnabled(),true);
+  }finally{await context.close();}
+ });
+});
+
+test("Bezahlen keeps both fallbacks visible and shows the camera area only on request",async()=>{
+ const sdk=mockSdk.replace('role:"member"','role:"cashier"');
+ await withBrowser(async(browser,origin)=>{
+  const {context,page}=await openPage(browser,origin,390,true,{sdk});
+  try{
+   await page.locator('main .citizen-actions [data-nav="pay"]').click();
+   await page.getByRole("heading",{name:"Bezahlen",exact:true}).waitFor();
+   assert.equal(await page.locator("#qr-reader").isVisible(),false);
+   assert.equal(await page.getByRole("button",{name:"Stoppen"}).isVisible(),false);
+   assert.equal(await page.getByRole("button",{name:"QR-Bild wählen"}).isVisible(),true);
+   assert.equal(await page.getByLabel("Zahlungslink oder QR-Inhalt").isVisible(),true);
+   assert.equal(await page.getByRole("button",{name:"QR erstellen"}).isVisible(),true);
+   await page.evaluate(()=>{
+     window.Html5Qrcode=class{
+       constructor(id){window.readerWidth=document.getElementById(id).getBoundingClientRect().width;}
+       async start(){this.isScanning=true;}
+       async stop(){this.isScanning=false;}
+       clear(){}
+     };
+   });
+   await page.getByRole("button",{name:"Kamera starten"}).click();
+   await page.getByRole("button",{name:"Stoppen"}).waitFor();
+   assert.ok(await page.evaluate(()=>window.readerWidth>0));
+   await page.getByRole("button",{name:"Stoppen"}).click();
+   await page.locator("#qr-reader").waitFor({state:"hidden"});
+  }finally{await context.close();}
  });
 });
