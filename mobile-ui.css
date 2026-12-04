@@ -275,3 +275,29 @@
   .pay-methods { gap:20px; }
   .pay-methods .card { border:0; border-top:1px solid var(--roth-line); border-radius:0; padding:15px 0 0; }
 }
+
+/* Roth Vegas portal: neutral canvas, green only for identity, state and actions. */
+.app-shell, .main-area, .sidebar { background:#fff; }
+.app-shell, .welcome { --roth-line:#dce4df; }
+.topbar-name { white-space:nowrap; font-size:inherit; font-weight:720; }
+.welcome-login-brand { background:#fff; color:var(--ink); }
+.welcome-login-brand .welcome-sub, .welcome-login-brand .project-social { color:var(--muted); }
+.welcome-login-brand .eyebrow { color:var(--roth-green); }
+.welcome-login-brand .roth-flag { border-color:var(--roth-line); border-radius:3px; }
+.welcome-login-brand .welcome-hero { letter-spacing:-.035em; }
+#portal-search { background:#fff; border-radius:10px; box-shadow:none; }
+#portal-search::backdrop { backdrop-filter:none; }
+.dialog-results [hidden] { display:none !important; }
+@media (max-width:780px) {
+  .topbar .topbar-left { flex:1 1 auto; min-width:0; }
+  .topbar .profile-trigger { display:none; } /* Profil remains in the dock. */
+  .welcome-login-brand { padding:20px 20px 16px; }
+  .welcome-login-brand .welcome-hero { font-size:clamp(24px,7vw,36px); }
+  .welcome-login-brand .welcome-sub { margin-top:5px; }
+  .welcome-login-brand .eyebrow { margin-bottom:4px; }
+  .citizen-intro { margin-bottom:12px; }
+  .bottom-nav { gap:0; }
+  .bottom-button { font-weight:600; }
+  .bottom-button.active { color:var(--roth-green); font-weight:750; }
+  #portal-search { border-radius:10px 10px 0 0; }
+}

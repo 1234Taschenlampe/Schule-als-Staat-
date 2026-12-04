@@ -336,7 +336,7 @@ test("Roth Vegas card preserves the existing QR payload and fits phone and deskt
  });
 });
 
-test("the original green and white flag is visible at sign-in and on Start",async()=>{
+test("the original flag is on sign-in; signed-in Start uses a white canvas and no duplicate flag",async()=>{
  await withBrowser(async(browser,origin)=>{
   for (const width of [320,390,1280]){
    for (const loggedIn of [false,true]){
@@ -348,8 +348,19 @@ test("the original green and white flag is visible at sign-in and on Start",asyn
     }));
     await page.goto(origin);
     const flag=page.getByRole("img",{name:/Flagge von Roth Vegas/});
-    await flag.waitFor({state:"visible"});
-    const {size,width:flagWidth,height:flagHeight}=await flag.evaluate(async node=>{
+    if(loggedIn){
+     await page.locator("main h1").waitFor({state:"visible"});
+     assert.equal(await flag.count(),0);
+     assert.equal(await page.locator(".app-shell").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(255, 255, 255)");
+     assert.equal(await page.locator(".topbar-name").textContent(),"Roth Vegas");
+     if(width<781){
+      assert.equal(await page.locator(".topbar-left").evaluate(el=>getComputedStyle(el,"::before").backgroundImage.startsWith("url(")),true);
+      assert.equal(await page.locator(".topbar .profile-trigger").isVisible(),false);
+      assert.equal(await page.locator(".bottom-nav [data-nav=settings]").isVisible(),true);
+     }
+    }else{
+     await flag.waitFor({state:"visible"});
+     const {size,width:flagWidth,height:flagHeight}=await flag.evaluate(async node=>{
      const image=new Image();
      image.src=getComputedStyle(node).backgroundImage.match(/^url\("(.*)"\)$/)?.[1];
      await image.decode();
@@ -358,6 +369,7 @@ test("the original green and white flag is visible at sign-in and on Start",asyn
     });
     assert.equal(size,550);
     assert.ok(flagWidth>=60&&flagHeight>=35);
+    }
     if(loggedIn&&width<781){
      const active=page.locator(".bottom-button.active");
      assert.equal(await active.getAttribute("aria-current"),"page");
