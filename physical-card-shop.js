@@ -118,6 +118,7 @@ async function verify(){
  finally{try{reader.clear();}catch(_){}node.remove();}
 }
 async function show(ctx){
+ if(!((ctx.page==="cardorders"&&ctx.profile?.role==="admin")||(ctx.page==="cardshop"&&ctx.profile?.role!=="admin"&&ctx.schoolRoles?.operator))){ctx.target.textContent="Dieser Bereich ist nicht freigegeben.";return;}
  host=ctx.target;api=ctx.api;profile=ctx.profile;verified=false;orders=[];host.textContent="Ausweis-Shop lädt …";
  await refreshOrders();
  if(profile.role==="admin"){info=null;pixels=null;html();}
