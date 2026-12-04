@@ -364,23 +364,24 @@
         }).join("")+'</div>';
     }
     var intro='<div class="dashboard-intro citizen-intro"><div class="page-heading"><h1>Start</h1></div></div>';
-    var entries=["shops","map","events","lost","bulletin","rooms","blog"].filter(allowed);
-    var actions='<section class="citizen-actions" aria-label="Wichtige Funktionen">'+
-      '<button type="button" class="citizen-row" data-nav="idcard">'+icon("idcard")+
-      '<span>Schülerausweis</span><span aria-hidden="true">›</span></button>'+
-      (allowed("pay")?'<button type="button" class="citizen-row" data-nav="pay">'+icon("pay")+
-      '<span>Bezahlen</span><span aria-hidden="true">›</span></button>':"")+
-      (allowed("register")?'<button type="button" class="citizen-row" data-nav="register">'+icon("register")+
-      '<span>QR erstellen</span><span aria-hidden="true">›</span></button>':
-      allowed("shopmanage")?'<button type="button" class="citizen-row" data-nav="shopmanage">'+icon("shops")+
-      '<span>Zur Shopkasse</span><span aria-hidden="true">›</span></button>':"")+'</section>';
     if(isPreviewMember()){
-      return intro+actions+'<p class="citizen-preview"><strong>Vorschau:</strong> Andere Funktionen werden später freigeschaltet.</p>';
+      return intro+'<section class="citizen-actions" aria-label="Wichtige Funktionen"><button type="button" class="citizen-row" data-nav="idcard">'+icon("idcard")+
+        '<span>Schülerausweis</span><span aria-hidden="true">›</span></button></section><p class="citizen-preview"><strong>Vorschau:</strong> Andere Funktionen werden später freigeschaltet.</p>';
     }
+    var shortcuts=[["pay","Bezahlen"],["idcard","Ausweis"],["shops","Geschäfte"],["bulletin","Neuigkeiten"],["votes","Abstimmen"],["map","Raumplan"]];
+    if(allowed("register"))shortcuts.push(["register","QR erstellen"]);
+    else if(allowed("shopmanage"))shortcuts.push(["shopmanage","Shopkasse"]);
+    var actions=shortcuts.filter(function(item){return allowed(item[0]);}).map(function(item){
+      return '<button type="button" class="citizen-row citizen-shortcut" data-nav="'+item[0]+'">'+icon(item[0])+
+        '<span>'+esc(item[1])+'</span></button>';
+    }).join("");
+    var entries=["events","lost","rooms","blog"].filter(allowed);
     return intro+'<section class="citizen-balance" aria-labelledby="citizen-balance-title"><div>'+
-      '<h2 id="citizen-balance-title">Guthaben</h2><p class="stat-value">'+cashFmt(state.wallet.balance_cents)+
+      '<h2 id="citizen-balance-title">Verfügbares Guthaben</h2><p class="stat-value">'+cashFmt(state.wallet.balance_cents)+
       '</p><p class="stat-caption">Schulwährung · mit Euro erwerbbar</p></div>'+
-      '<button type="button" class="btn subtle" data-nav="wallet">Zum Konto <span aria-hidden="true">›</span></button></section>'+actions+
+      (allowed("wallet")?'<button type="button" class="btn subtle" data-nav="wallet">Kontoumsätze <span aria-hidden="true">›</span></button>':"")+'</section>'+
+      '<section class="citizen-actions citizen-shortcuts" aria-label="Wichtige Funktionen">'+actions+'</section>'+
+      (allowed("bulletin")?'<section class="citizen-more citizen-news"><div class="section-heading"><h2>Aktuelles</h2></div><div class="home-modules">'+moduleRow("bulletin")+'</div></section>':"")+
       (entries.length?'<section class="citizen-more"><div class="section-heading"><h2>Weitere Bereiche</h2>'+
       '<button type="button" class="btn subtle" data-nav="apps">Alle Bereiche <span aria-hidden="true">›</span></button></div>'+
       '<div class="home-modules">'+entries.map(moduleRow).join("")+'</div></section>':"")+
