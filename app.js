@@ -922,7 +922,7 @@
       }
       if(form.id==="school-legal-form"){
         if(data.get("notice_read")!=="on"||data.get("rules_accepted")!=="on")throw Error("Bitte beide Pflichtbestätigungen auswählen.");
-        await rpc("acknowledge_school_legal",{p_notice_read:true,p_rules_accepted:true});
+        await rpc("acknowledge_school_legal_v2",{p_notice_read:true,p_rules_accepted:true,p_notice_version:"2026-11-03",p_rules_version:"2026-12-04"});
         state.legalStatus=await rpc("school_legal_status",{});
         render();showToast("Bestätigung gespeichert.");return;
       }
@@ -932,7 +932,7 @@
           throw Error("Mindestens 12 Zeichen mit Buchstaben und Zahlen oder Sonderzeichen verwenden.");
         if(pw!==String(data.get("repeat")||""))throw Error("Die neuen Passwörter stimmen nicht überein.");
         if(data.get("notice_read")!=="on"||data.get("rules_accepted")!=="on")throw Error("Bitte beide Pflichtbestätigungen auswählen.");
-        await rpc("acknowledge_school_legal",{p_notice_read:true,p_rules_accepted:true});
+        await rpc("acknowledge_school_legal_v2",{p_notice_read:true,p_rules_accepted:true,p_notice_version:"2026-11-03",p_rules_version:"2026-12-04"});
         var changed=await api.auth.updateUser({password:pw});
         if(changed.error)throw changed.error;
         var refreshed=await api.auth.refreshSession();
