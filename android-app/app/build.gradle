@@ -5,11 +5,11 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'de.schulealsstaat.portal'
+        applicationId 'de.schulealsstaat.rothvegas.admin'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '0.3.0-admin-preview'
+        versionCode 1
+        versionName '1.0.0'
     }
 
     buildTypes {

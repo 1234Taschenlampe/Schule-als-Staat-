@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Roth Vegas</string>
+    <string name="app_name">Roth Vegas Admin</string>
     <string name="portal_project">Bürgerportal · Schule als Staat</string>
     <string name="portal_loading">Das Bürgerportal wird geladen.</string>
     <string name="portal_unreachable">Das Bürgerportal ist gerade nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.</string>

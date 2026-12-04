@@ -12,15 +12,9 @@ Die WebView öffnet das produktive SaS-Portal. Die getrennte native Bürgerzuord
 - Keine Klarnamen, Startpasswörter oder geheimen Schlüssel im GitHub-Repository
 - Hardware-NFC ist **optional**; Tap-to-Pay/Host Card Emulation und Buchung im Backend sind **noch nicht implementiert**.
 
-## APK direkt herunterladen und installieren
+## Installation
 
-Die aktuelle Android-Admin-Vorschau ist unter [Android-APK direkt herunterladen](https://github.com/1234Taschenlampe/Schule-als-Staat-/releases/download/android-admin-preview/Schule-als-Staat-Admin-Vorschau.apk) als einzelne `.apk` ohne ZIP und ohne GitHub-Actions-Menü verfügbar, sobald der erste erfolgreiche Main-Branch-Build die Release-Datei erstellt hat.
-
-1. Auf einem **Android-Gerät** in der SaS-Webseite als Admin den Bereich **Geschäfte** öffnen und **Android-App herunterladen (.apk)** antippen.
-2. Die heruntergeladene APK öffnen und gegebenenfalls die Installation aus dem Browser erlauben.
-3. Die App installieren und mit den normalen SaS-Zugangsdaten anmelden.
-
-Die Pipeline `.github/workflows/android-app.yml` erzeugt ein separat downloadbares Debug-Testartefakt. Die etablierte Release-Datei bleibt bis zur Signatur- und Geräteabnahme erhalten. Für ein In-place-Update ist der Originalschlüssel der installierten APK erforderlich. Die Installations- und Importprüfung steht in [Issue #73 · Lokale Bürgerzuordnung](../docs/ISSUE_73_ROLLOUT.md).
+**Roth Vegas Admin** (`de.schulealsstaat.rothvegas.admin`) wird als signierte Release-APK verteilt und kann neben der bisherigen App installiert werden. Für die erste Anmeldung und den Offline-Import gelten die Schritte in [Issue #73 · Lokale Bürgerzuordnung](../docs/ISSUE_73_ROLLOUT.md). Die CI-Pipeline erzeugt ein separates Debug-Testartefakt. Der bisherige öffentliche Download gehört zur alten App.
 
 ## Entwickeln
 - Android Studio mit Android SDK 36 und JDK 17
