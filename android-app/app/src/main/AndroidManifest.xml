@@ -12,6 +12,7 @@
         android:fullBackupContent="false"
         android:usesCleartextTraffic="false">
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="true" />
+        <activity android:name=".LocalRosterActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

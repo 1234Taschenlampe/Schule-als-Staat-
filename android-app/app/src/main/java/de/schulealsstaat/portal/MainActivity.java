@@ -10,6 +10,7 @@ import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -22,7 +23,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
     private static final int IMAGE_REQUEST = 503;
     private static final long LOAD_TIMEOUT_MS = 25_000L;
 
-    private FrameLayout root;
+    private View root;
     private WebView web;
     private View status;
     private View progress;
@@ -66,6 +66,8 @@ public final class MainActivity extends Activity {
         retry = findViewById(R.id.portal_retry);
         message = findViewById(R.id.portal_message);
         retry.setOnClickListener(v -> loadPortal(retryUrl));
+        findViewById(R.id.local_roster).setOnClickListener(view ->
+                startActivity(new Intent(this, LocalRosterActivity.class)));
         // Preserve the portal's bottom navigation and focused form above both the
         // Android system controls and the keyboard, including forced edge-to-edge.
         if (Build.VERSION.SDK_INT >= 30) {
@@ -335,7 +337,7 @@ public final class MainActivity extends Activity {
         if (cameraRequest != null) cameraRequest.deny();
         if (web != null) {
             web.stopLoading();
-            root.removeView(web);
+            ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();
             web = null;
         }

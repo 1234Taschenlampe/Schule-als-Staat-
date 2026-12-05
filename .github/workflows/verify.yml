@@ -53,7 +53,7 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1
           node --experimental-strip-types --test tests/citizen-self-issuance-db.mjs tests/shop-checkout-db.mjs tests/visa-stripe-sandbox.mjs tests/issue-59-login.mjs tests/issue-59-db.mjs
-          node --test tests/nfc-payment.mjs tests/worker-asset-plan.mjs tests/issue-59-sale-retry.mjs
+          node --test tests/nfc-payment.mjs tests/worker-asset-plan.mjs tests/issue-59-sale-retry.mjs tests/issue-73-name-purge.mjs
       - name: Verify static hosting bundle
         run: |
           sh scripts/build-static.sh
