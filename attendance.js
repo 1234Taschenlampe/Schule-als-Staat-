@@ -29,13 +29,13 @@ async function createStudentPass(api,node){
 }
 async function refreshSessions(){sessions=await rpc("list_attendance_sessions");if(!Array.isArray(sessions))sessions=[];if(!sessions.some(x=>x.id===selected&&x.is_open))selected=sessions.find(x=>x.is_open)?.id||"";}
 function paint(){
- const active=sessions.find(x=>x.id===selected);
+ const active=sessions.find(x=>x.id===selected&&x.is_open&&Date.parse(x.ends_at)>Date.now());
  host.innerHTML='<div class="sas-space"><div class="sas-heading"><div><span class="sas-kicker">SCHULSTAAT / ANWESENHEIT</span><h1>Anwesenheit kontrollieren</h1><p>Digitaler Zwei-Minuten-QR oder physischer Ausweis mit persönlicher Sichtprüfung.</p></div></div>'+
  '<div class="sas-columns"><section class="sas-panel"><h2>Anwesenheitsliste auswählen</h2><form class="sas-form" id="attendance-new"><label class="sas-field"><span>Bezeichnung, z. B. „Klasse 5a – 1. Stunde“</span><input name="title" minlength="3" maxlength="100" required></label><label class="sas-field"><span>Wie lange bleibt die Liste offen?</span><select name="minutes"><option value="30">30 Minuten</option><option value="60" selected>60 Minuten</option><option value="120">120 Minuten</option><option value="240">4 Stunden</option></select></label><button type="submit" class="sas-btn primary">Neue Liste öffnen</button></form>'+
  '<div class="sas-list attendance-list">'+sessions.map(s=>'<div class="sas-item"><h3>'+escape(s.title)+'</h3><p>'+Number(s.scans||0)+' anwesend · '+(s.is_open?"Offen":"Geschlossen")+'</p><div>'+ (s.is_open?'<button class="sas-btn '+(s.id===selected?"muted":"soft")+'" type="button" data-att-action="select" data-id="'+escape(s.id)+'">Auswählen</button>':'')+
  '<button class="sas-btn soft" type="button" data-att-action="details" data-id="'+escape(s.id)+'">Einträge: '+Number(s.scans||0)+'</button>'+(s.is_open?'<button class="sas-btn soft" type="button" data-att-action="close" data-id="'+escape(s.id)+'">Schließen</button>':'')+'</div></div>').join("")+'</div></section>'+
- '<section class="sas-panel"><h2>Schülerausweis scannen</h2>'+(active?'<p class="sas-note">Aktive Liste: <strong>'+escape(active.title)+'</strong></p>':'<p class="sas-note">Wähle oder erstelle zuerst eine offene Anwesenheitsliste.</p>')+
- '<div class="verify-camera-area" id="attendance-camera"></div><div class="verify-qr-actions"><button type="button" class="sas-btn primary" data-att-action="scan" '+(active?'':'disabled')+'>Kamera starten</button><button type="button" class="sas-btn soft" data-att-action="stop">Kamera stoppen</button></div>'+
+ '<section class="sas-panel"><h2>Schülerausweis scannen</h2>'+(active?'<p class="sas-note">Aktive Liste: <strong>'+escape(active.title)+'</strong></p>':'<p class="sas-note">Noch keine offene Liste. Du kannst die Kamera testen; es wird dabei keine Anwesenheit gespeichert.</p>')+
+ '<div class="verify-camera-area" id="attendance-camera"></div><div class="verify-qr-actions"><button type="button" class="sas-btn primary" data-att-action="scan">'+(active?'Kamera starten':'Kamera testen')+'</button><button type="button" class="sas-btn soft" data-att-action="stop">Kamera stoppen</button></div>'+
  '<label class="sas-field"><span><input type="checkbox" id="attendance-physical-confirm"> Karte persönlich geprüft (QR-Code allein genügt nicht)</span></label><p class="sas-note">Bei gedruckten Ausweisen (SAS-ID:) ist die persönliche Kontrolle Pflicht. Statische QR-Codes allein beweisen keine Anwesenheit.</p><form id="attendance-manual" class="sas-form"><label class="sas-field"><span>Alternativ: QR-Code-Inhalt</span><input name="code" placeholder="SAS-ATTEND:…" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><button class="sas-btn soft" '+(active?'':'disabled')+'>Code prüfen und Anwesenheit speichern</button></form>'+
  '<div id="attendance-result" class="attendance-result"></div><p class="sas-note">Es wird nur eine Anwesenheit pro Schüler und Termin gespeichert. Ein erneuter Scan führt zu keiner zweiten Anwesenheit.</p></section></div><p class="sas-feedback" role="status" aria-live="polite" id="attendance-feedback">'+escape(status)+'</p></div>';
 }
@@ -54,21 +54,30 @@ async function scanCode(code){
  feedback(status);
 }
 async function scanCamera(){
- if(!window.Html5Qrcode)throw Error("Die Kamerabibliothek ist nicht verfügbar.");
+ if(!window.Html5Qrcode)throw Error("Die Kamerabibliothek ist nicht verfügbar. Bitte lade die Seite neu.");
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error("Dieser Browser erlaubt keinen Kamerazugriff. Öffne das Portal über HTTPS.");
  await stop();
- const el=host?.querySelector("#attendance-camera");
- if(!el)return;
+ const currentHost=host, sessionAtStart=selected;
+ const active=sessions.some(s=>s.id===sessionAtStart&&s.is_open&&Date.parse(s.ends_at)>Date.now());
+ const el=currentHost?.querySelector("#attendance-camera");
+ if(!el?.isConnected)return;
  const c=new window.Html5Qrcode("attendance-camera");scanner=c;
  let processing=false;
+ const onResult=async result=>{
+   if(processing||scanner!==c||host!==currentHost||!currentHost.isConnected)return;
+   processing=true;
+   await stop();
+   if(host!==currentHost||!currentHost.isConnected)return;
+   if(!active){feedback("QR-Code erkannt. Kameratest erfolgreich. Es wurde keine Anwesenheit gespeichert.");return;}
+   if(selected!==sessionAtStart){feedback("Liste wurde gewechselt. Bitte erneut scannen.",true);return;}
+   try{await scanCode(result);}catch(e){feedback(e.message||String(e),true);}
+ };
+ const config={fps:10,qrbox:(w,h)=>{const side=Math.floor(Math.min(w,h)*.75);return {width:side,height:side};}};
  try{
-  await c.start({facingMode:"environment"},{fps:10,qrbox:{width:220,height:220}},async result=>{
-    if(processing)return;
-    processing=true;
-    await stop();
-    try{await scanCode(result);}catch(e){feedback(e.message||String(e),true);}
-  },()=>{});
-  feedback("Kamera aktiv. Scanne den Code vom Schülerausweis.");
- }catch(e){await stop();throw Error("Kamera nicht erreichbar. Erlaube den Zugriff oder gib den Code manuell ein.");}
+   await c.start({facingMode:"environment"},config,onResult,()=>{});
+   if(scanner!==c||host!==currentHost||!currentHost.isConnected){try{if(c.isScanning)await c.stop();c.clear();}catch(e){}return;}
+   if(!processing)feedback(active?"Kamera aktiv. Scanne den Code vom Schülerausweis.":"Kamera aktiv (Testmodus). Es wird keine Anwesenheit gespeichert.");
+ }catch(e){if(scanner===c)await stop();throw Error("Kamera nicht erreichbar. Prüfe die Kamerafreigabe in den Browsereinstellungen und schließe andere Kamera-Apps.");}
 }
 async function show(context){
  await stop();
@@ -88,8 +97,9 @@ async function show(context){
   try{
     const d=new FormData(form);
     if(form.id==="attendance-new"){
+      await stop();
       selected=await rpc("open_attendance_session",{p_title:String(d.get("title")||"").trim(),p_minutes:Number(d.get("minutes")||60)});
-      await refreshSessions();paint();feedback("Anwesenheitsliste geöffnet.");
+      await refreshSessions();paint();feedback("Anwesenheitsliste geöffnet. Du kannst jetzt die Kamera starten und Anwesenheiten erfassen.");
     }else await scanCode(String(d.get("code")||"").trim());
   }catch(err){feedback(err.message||String(err),true);}
   finally{if(b)b.disabled=false;}

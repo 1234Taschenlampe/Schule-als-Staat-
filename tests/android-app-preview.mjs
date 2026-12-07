@@ -32,8 +32,8 @@ test("admin-only SaaS shop application discoverability and real APK CI",()=>{
  assert.match(features,/current==="shops"&&admin\(\)\?box\("Android-App · Entwicklung"/);
  assert.match(features,/releases\/download\/android-admin-preview\/Schule-als-Staat-Admin-Vorschau\.apk/);
  assert.doesNotMatch(features,/actions\/workflows\/android-app\.yml/);
- assert.match(workflow,/gh release upload/);
- assert.match(workflow,/gh release create/);
+ assert.doesNotMatch(workflow,/gh release (upload|create)/);
+ assert.match(workflow,/contents: read/);
  assert.match(features,/NFC-Zahlungen sind nicht freigeschaltet/);
  assert.match(workflow,/assembleDebug/);
  assert.match(workflow,/upload-artifact@v4/);
