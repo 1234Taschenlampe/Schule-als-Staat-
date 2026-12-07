@@ -172,3 +172,90 @@ async fn loopback_middleware_serves_expected_headers() {
             .contains("frame-ancestors 'none'")
     );
 }
+
+#[tokio::test]
+async fn operator_records_one_attendance_for_student_with_temporary_pass() {
+    let a = roth_local::app();
+    let (student, student_csrf) = session(&a, "test-0942").await;
+    let (operator, operator_csrf) = session(&a, "test-operator").await;
+    let (cash, _) = session(&a, "test-kasse").await;
+    assert_eq!(call(&a, "GET", "/attendance", &cash, "").await.0, 403);
+    let (_, _, page) = call(
+        &a,
+        "POST",
+        "/attendance",
+        &operator,
+        &format!("csrf={operator_csrf}&action=open&title=Lokale+Testliste"),
+    )
+    .await;
+    let id = page
+        .split_once(r#"name="session""#)
+        .unwrap()
+        .1
+        .split_once(r#"value=""#)
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0;
+    assert!(uuid::Uuid::parse_str(id).is_ok());
+    let (status, _, page) = call(
+        &a,
+        "POST",
+        "/attendance",
+        &student,
+        &format!("csrf={student_csrf}&action=pass"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let start = page
+        .find("SAS-ATTEND:")
+        .expect("temporary attendance token");
+    let token = page[start..].split('<').next().unwrap();
+    let scan = format!("csrf={operator_csrf}&action=scan&session={id}&token={token}");
+    let (status, _, page) = call(&a, "POST", "/attendance", &operator, &scan).await;
+    assert_eq!(status, 200);
+    assert!(page.contains("Teilnahme erfasst."));
+    // A repeat may be reported as already present or a consumed code, but never counts twice.
+    let (_, _, page) = call(&a, "POST", "/attendance", &operator, &scan).await;
+    assert!(page.contains("Erfasste Teilnahmen</dt><dd>1</dd>"));
+}
+
+#[tokio::test]
+async fn local_poll_releases_only_aggregate_when_closed() {
+    let a = roth_local::app();
+    let (student, s) = session(&a, "test-0201").await;
+    let (admin, m) = session(&a, "test-admin").await;
+    let open = "action=open&title=Schulwahl+Test&option_one=Team+A&option_two=Team+B";
+    assert_eq!(
+        call(&a, "POST", "/votes", &student, &format!("csrf={s}&{open}"))
+            .await
+            .0,
+        403
+    );
+    let (status, _, page) = call(&a, "POST", "/votes", &admin, &format!("csrf={m}&{open}")).await;
+    assert_eq!(status, 200);
+    let id = field(&page, "poll");
+    let (_, _, page) = call(&a, "GET", "/votes", &student, "").await;
+    let opt = field(&page, "option");
+    let vote = format!("csrf={s}&action=cast&poll={id}&option={opt}");
+    assert_eq!(call(&a, "POST", "/votes", &student, &vote).await.0, 200);
+    assert_eq!(call(&a, "POST", "/votes", &student, &vote).await.0, 409);
+    let (_, _, page) = call(&a, "GET", "/votes", &admin, "").await;
+    assert!(page.contains("Zwischenergebnisse werden nicht angezeigt."));
+    assert_eq!(
+        call(
+            &a,
+            "POST",
+            "/votes",
+            &admin,
+            &format!("csrf={m}&action=close&poll={id}")
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, _, page) = call(&a, "GET", "/votes", &student, "").await;
+    assert!(page.contains("Team A</dt><dd>1</dd>"));
+    assert!(page.contains("Team B</dt><dd>0</dd>"));
+}

@@ -4,6 +4,9 @@
 //! validates CSRF and input, and owns all state and payment decisions.
 use std::fmt::Write as _;
 
+mod civic;
+pub use civic::{attendance, voting, AttendanceView, PollView, VoteOption, VotingView};
+
 pub const CSS: &str = include_str!("app.css");
 
 fn escaped(text: &str) -> String {
@@ -141,11 +144,19 @@ pub fn dashboard(_csrf: &str, role: &str, balance_minor: i64) -> String {
     } else {
         ""
     };
+    let civic = if matches!(
+        role,
+        "citizen" | "member" | "Bürger" | "operator" | "Operator" | "admin" | "Admin"
+    ) {
+        r#"<p><a href="/attendance">Anwesenheit</a></p><p><a href="/votes">Abstimmungen</a></p>"#
+    } else {
+        ""
+    };
     page(
         "Start",
         "/",
         &format!(
-            r#"{summary}<p><a href="/id">Zum Bürgerausweis</a></p><p><a href="/pay">Zahlung prüfen</a></p>{cashier}{administrative}"#
+            r#"{summary}<p><a href="/id">Zum Bürgerausweis</a></p><p><a href="/pay">Zahlung prüfen</a></p>{cashier}{administrative}{civic}"#
         ),
         true,
     )
@@ -336,8 +347,6 @@ pub fn create_payment(csrf: &str, error: Option<&str>) -> String {
 }
 
 fn token_qr(token: &str) -> Option<String> {
-    use qrcode::{Color, QrCode};
-
     // Keep the preview QR scoped to the opaque payment identifier. In
     // particular, never inject supplied text into the SVG DOM or link it.
     if token.len() != 36
@@ -351,6 +360,16 @@ fn token_qr(token: &str) -> Option<String> {
     {
         return None;
     }
+    encoded_qr(token, "QR-Code mit dem Zahlungscode der Testumgebung")
+}
+
+fn encoded_qr(token: &str, label: &'static str) -> Option<String> {
+    use qrcode::{Color, QrCode};
+
+    if token.is_empty() || token.len() > 128 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    let label = escaped(label);
     let code = QrCode::new(token.as_bytes()).ok()?;
     let width = code.width();
     let side = width + 8;
@@ -363,7 +382,7 @@ fn token_qr(token: &str) -> Option<String> {
         }
     }
     Some(format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" class="payment-qr" role="img" aria-label="QR-Code mit dem Zahlungscode der Testumgebung" viewBox="0 0 {side} {side}" width="216" height="216" shape-rendering="crispEdges"><rect width="{side}" height="{side}" fill="white"/><path d="{dark}" fill="black"/></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" class="payment-qr" role="img" aria-label="{label}" viewBox="0 0 {side} {side}" width="216" height="216" shape-rendering="crispEdges"><rect width="{side}" height="{side}" fill="white"/><path d="{dark}" fill="black"/></svg>"#
     ))
 }
 

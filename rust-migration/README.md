@@ -14,13 +14,17 @@ veröffentlicht nichts und ein Neustart verwirft alle Vorschauänderungen.
    beispielsweise `ROTH_LOCAL_PORT=18076` setzen (PowerShell:
    `$env:ROTH_LOCAL_PORT = '18076'`).
 4. **Nur** synthetische Zugangsdaten: `test-0001` bis `test-0991`,
-   `test-kasse` und `test-admin`; jeweils `nur-lokal`. Keine echten Zugangsdaten
+   `test-kasse`, `test-operator` und `test-admin`; jeweils `nur-lokal`. Keine echten Zugangsdaten
    eingeben. Rollen und Kontozugriff werden auf dem Server durchgesetzt.
 5. Als Kasse eine Testzahlung anlegen. Den UUID-Code in einem zweiten
    Browserprofil beim Bürger unter **Bezahlen** eintragen, Betrag und Empfänger
    prüfen und erst dann bestätigen. Der angezeigte QR-Code kodiert denselben
    lokalen Testwert. Als Admin kann man im Bereich **Verwaltung** die
    Belegnummer zurückbuchen und Test-Fehlermeldungen lesen.
+6. Unter **Anwesenheit** öffnet der Operator eine Testliste. Der Bürger erstellt
+   seinen zwei Minuten gültigen Testcode, der Operator erfasst ihn per
+   manueller Eingabe. Unter **Abstimmungen** öffnet und schließt der Admin eine
+   Testwahl mit zwei Optionen. Ergebnisse sind erst nach Schließung sichtbar.
 
 ## Abnahme reproduzieren
 ```sh
@@ -41,7 +45,12 @@ Der Worker verwendet `workers-rs` und bietet aktuell ausschließlich
 `GET /healthz`. Die Browser-UI ist serverseitig in Rust gerendert, keine
 clientseitige WASM-Anwendung. Das Kompilieren der Renderer-Bibliothek für WASM
 ist nicht gleichbedeutend mit einem Browser-WASM-Frontend. Die Wrangler-Konfiguration
-dient der lokalen Entwicklung; **nicht deployen**.
+dient der lokalen Entwicklung; **nicht deployen**. Das Bundle wurde mit
+`worker-build 0.9.0 --release --no-opt -- --locked` und den passenden lokalen
+Werkzeugen (wasm-bindgen 0.2.130, esbuild 0.28.2) erstellt. Im Worker-Verzeichnis
+kann Miniflare lokal installiert werden (`npm install --no-save --ignore-scripts miniflare@4.20260730.0`
+in einem separaten Testordner). Dann `MINIFLARE_DIR=/pfad/node_modules/miniflare node apps/worker/local-smoke.cjs`
+ausführen. Keine Cloudflare-Anmeldung erforderlich.
 
 ## Freigabe und Rückweg
 Keine Produktion umgestellt: Der aktuelle Rückweg ist schlicht, Vorschauprozess

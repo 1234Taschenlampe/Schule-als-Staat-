@@ -4,13 +4,24 @@
 // storage bindings, authorization adapter or write routes.
 #[cfg(target_arch = "wasm32")]
 mod edge {
-    use worker::*;
+    use worker::wasm_bindgen;
+    use worker::wasm_bindgen::prelude::*;
+    use worker::worker_sys::web_sys;
+    use worker::{FromRequest, IntoResponse, Method, Request, Response};
 
-    #[event(fetch)]
-    async fn main(req: Request, _env: Env, _ctx: Context) -> Result<Response> {
-        if req.method() == Method::Get && req.path() == "/healthz" {
-            return Response::ok("roth-edge: isolated build; no backend configured");
-        }
-        Response::error("Isolierter Build, kein Produktionsportal", 404)
+    // The health-only service needs no async bindings. Expose a synchronous response
+    // using the same generated Worker fetch entrypoint; no custom JS business logic.
+    #[wasm_bindgen]
+    pub fn fetch(raw: web_sys::Request) -> Result<web_sys::Response, JsValue> {
+        let req = Request::from_raw(raw).map_err(|_| JsValue::from_str("invalid request"))?;
+        let response = if req.method() == Method::Get && req.path() == "/healthz" {
+            Response::ok("roth-edge: isolated build; no backend configured")
+        } else {
+            Response::error("Isolierter Build, kein Produktionsportal", 404)
+        };
+        response
+            .map_err(|_| JsValue::from_str("response unavailable"))?
+            .into_raw()
+            .map_err(|_| JsValue::from_str("response unavailable"))
     }
 }

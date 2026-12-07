@@ -17,6 +17,8 @@ use std::{
 };
 use uuid::Uuid;
 
+mod civic;
+
 const TTL: u64 = 3600;
 const PASSWORD: &str = "nur-lokal";
 const HOSTS: &[&str] = &["127.0.0.1", "localhost"];
@@ -39,6 +41,8 @@ struct Memory {
 struct App {
     memory: Arc<Mutex<Memory>>,
     bank: Arc<Bank>,
+    attendance: Arc<roth_attendance::Attendance>,
+    civics: Arc<roth_civics::Civics>,
 }
 #[derive(Deserialize)]
 struct Input {
@@ -55,7 +59,7 @@ struct Input {
 }
 
 pub fn app() -> Router {
-    let bank = Bank::new((1..=993).map(|id| (id, if id <= 991 { 1_000 } else { 0 })))
+    let bank = Bank::new((1..=994).map(|id| (id, if id <= 991 { 1_000 } else { 0 })))
         .expect("valid synthetic opening balances");
     Router::new()
         .route(
@@ -76,11 +80,18 @@ pub fn app() -> Router {
         .route("/refund", post(refund))
         .route("/report", get(report_view).post(report))
         .route("/admin", get(admin))
+        .route(
+            "/attendance",
+            get(civic::attendance_view).post(civic::attendance_action),
+        )
+        .route("/votes", get(civic::vote_view).post(civic::vote_action))
         .layer(DefaultBodyLimit::max(8_192))
         .layer(axum::middleware::from_fn(local_headers))
         .with_state(App {
             memory: Arc::new(Mutex::new(Memory::default())),
             bank: Arc::new(bank),
+            attendance: Arc::new(civic::attendance_seed()),
+            civics: Arc::new(civic::voting_seed()),
         })
 }
 
@@ -191,11 +202,16 @@ fn role_name(role: Role) -> &'static str {
     match role {
         Role::Admin => "Admin",
         Role::Cashier => "Kasse",
+        Role::Operator => "Operator",
         _ => "Bürger",
     }
 }
 fn account_for(login: &str) -> Option<Actor> {
     match login {
+        "test-operator" => Some(Actor {
+            account: 994,
+            role: Role::Operator,
+        }),
         "test-kasse" => Some(Actor {
             account: 992,
             role: Role::Cashier,

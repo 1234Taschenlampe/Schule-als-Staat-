@@ -1,2 +1,5 @@
 /target/
 /apps/worker/build/
+
+.wrangler/
+__pycache__/

@@ -9,6 +9,8 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4"] }
 roth-bank = { path = "../../crates/bank" }
+roth-attendance = { path = "../../crates/attendance" }
+roth-civics = { path = "../../crates/civics" }
 roth-vegas-web = { path = "../web" }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

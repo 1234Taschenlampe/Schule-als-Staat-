@@ -38,3 +38,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 footer { border-top: 1px solid var(--line); padding-block: 1rem; }
 .code { font: 1rem/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
 .payment-qr { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
+.poll { padding-block: .75rem; border-bottom: 1px solid var(--line); }
+fieldset { border: 0; padding: 0; margin: .75rem 0 0; }
+legend { font-weight: 650; }
+.choice { display: flex; gap: .5rem; align-items: center; min-height: 2.75rem; margin-block: .25rem; font-weight: 400; }
+.choice input[type="radio"] { padding: 0; margin: 0; width: 1.15rem; min-height: 0; height: 1.15rem; accent-color: var(--accent); }

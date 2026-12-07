@@ -45,7 +45,7 @@ def install_local_only(context, origin):
     context.route("**/*", intercept)
 
 
-def decode_qr(svg, token):
+def decode_qr(svg, token, purpose="payment"):
     try:
         from PIL import Image
         import zxingcpp
@@ -56,10 +56,70 @@ def decode_qr(svg, token):
     decoded = zxingcpp.read_barcode(image)
     assert decoded is not None, "rendered QR not readable"
     assert decoded.text == token, "rendered QR did not carry the displayed token"
-    print("QR rendered by Chromium decoded to the exact payment token.")
+    print(f"QR rendered by Chromium decoded to the exact {purpose} token.")
 
 
-def run(base, chromium):
+def civic_browser(admin, operator, payer, base):
+    login(operator, base, "test-operator")
+    expect(operator.get_by_role("link", name="Zur Verwaltung")).to_have_count(0)
+    operator.get_by_role("link", name="Anwesenheit").click()
+    expect(operator.get_by_role("heading", name="Anwesenheit", exact=True)).to_be_visible()
+    operator.get_by_label("Titel der Anwesenheitsliste").fill("Synthetische Anwesenheit")
+    operator.get_by_role("button", name="Liste öffnen").click()
+    session = operator.get_by_label("Listennummer").input_value()
+    assert re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", session), "opened attendance session UUID was not shown"
+
+    payer.goto(base + "/attendance")
+    expect(payer.get_by_role("button", name="Liste öffnen")).to_have_count(0)
+    payer.get_by_role("button", name="Anwesenheitscode erstellen").click()
+    attendance_token = payer.locator("dt", has_text="Anwesenheitscode").locator(
+        "xpath=following-sibling::dd"
+    ).inner_text()
+    assert attendance_token.startswith("SAS-ATTEND:")
+    svg = payer.get_by_role("img", name="QR-Code mit dem Anwesenheitscode der Testumgebung")
+    expect(svg).to_be_visible()
+    decode_qr(svg, attendance_token, "attendance")
+    assert_layout(payer)
+
+    operator.get_by_label("Listennummer").fill(session)
+    operator.get_by_label("Anwesenheitscode eingeben").fill(attendance_token)
+    operator.get_by_role("button", name="Teilnahme erfassen").click()
+    expect(operator.locator("dt", has_text="Erfasste Teilnahmen").locator(
+        "xpath=following-sibling::dd"
+    )).to_have_text("1")
+    assert_layout(operator)
+
+    admin.goto(base + "/votes")
+    admin.get_by_label("Titel der Abstimmung").fill("Synthetischer Projekttag")
+    admin.get_by_label("Erste Antwort").fill("Werken")
+    admin.get_by_label("Zweite Antwort").fill("Lesen")
+    admin.get_by_role("button", name="Abstimmung öffnen").click()
+    expect(admin.get_by_role("heading", name="Synthetischer Projekttag")).to_be_visible()
+
+    payer.goto(base + "/votes")
+    expect(payer.get_by_role("button", name="Abstimmung schließen")).to_have_count(0)
+    poll = payer.get_by_role("region", name="Synthetischer Projekttag")
+    poll.get_by_role("radio", name="Werken").check()
+    poll.get_by_role("button", name="Stimme abgeben").click()
+    expect(poll.get_by_text("Zwischenergebnisse", exact=False)).to_be_visible()
+    assert_layout(payer)
+
+    admin.goto(base + "/votes")
+    admin.get_by_role("region", name="Synthetischer Projekttag").get_by_role(
+        "button", name="Abstimmung schließen"
+    ).click()
+    payer.goto(base + "/votes")
+    expect(poll.get_by_text("Abstimmung geschlossen.")).to_be_visible()
+    expect(poll.locator("dt", has_text="Werken").locator(
+        "xpath=following-sibling::dd"
+    )).to_have_text("1")
+    expect(poll.locator("dt", has_text="Lesen").locator(
+        "xpath=following-sibling::dd"
+    )).to_have_text("0")
+    print("Passing attendance and voting: Operator opens attendance and records one, mobile citizen issues pass and votes, Admin closes the poll, closed poll totals 1/0.")
+
+
+def run(base, chromium, civic=False):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=chromium,
@@ -132,6 +192,13 @@ def run(base, chromium):
             assert_layout(admin)
             payer.get_by_role("link", name="Start", exact=True).click()
             expect(payer.get_by_text("10,00", exact=True)).to_be_visible()
+            if civic:
+                operator_context = browser.new_context(viewport={"width": 1280, "height": 800})
+                try:
+                    install_local_only(operator_context, base)
+                    civic_browser(admin, operator_context.new_page(), payer, base)
+                finally:
+                    operator_context.close()
 
             payer.get_by_role("link", name="Profil").click()
             payer.get_by_role("button", name="Abmelden").click()
@@ -151,6 +218,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", help="loopback preview origin such as http://127.0.0.1:8080")
     parser.add_argument("--chromium", default=shutil.which("chromium"))
+    parser.add_argument("--civic", action="store_true", help="also exercise attendance and voting")
     args = parser.parse_args()
     base = args.base.rstrip("/")
     url = urlsplit(base)
@@ -165,7 +233,7 @@ def main():
         or url.password
     ):
         parser.error("this test only accepts an explicit HTTP 127.0.0.1 origin with port")
-    run(base, args.chromium)
+    run(base, args.chromium, args.civic)
 
 
 if __name__ == "__main__":

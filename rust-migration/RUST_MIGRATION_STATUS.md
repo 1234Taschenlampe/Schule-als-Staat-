@@ -13,30 +13,38 @@ kein Rust-Port. Der neue Code liegt ausschließlich unter `rust-migration/`.
 | QR-Zahlung / Wallet / Rückbuchung | crates/bank, apps/local, apps/web: Kasse stellt QR aus, Bürger sieht serverseitig bestimmten Betrag und Empfänger, bestätigt, Guthaben ändert sich, Admin bucht zurück; echte SVG-QR-Dekodierung im Browsertest; Einzelbuchung, Parallelität, fehlendes Guthaben, Ablauf und Rückbuchung in Banktests | P0 atomare produktive PostgreSQL-RPCs, echte Idempotenzverträge, RLS, Alt-Zahlungslink, Kamera, persistenter Audit und Restart fehlen. Raw-Test-QR ist nicht der Produktivlink. |
 | Bargeld, Gast, Audit, Steuern, Inventar, Auszahlung | crates/bank: getrenntes Kassenbuch mit Rollenprüfung, Gast-Wallet auf Domänenebene; Audit-Beispiel | P0 keine Bargeld-/Gast-Webanbindung; kein ViSA-, Steuer-, Inventar-, Auszahlungs- oder produktiver Audit-Port. |
 | Text-Fehlermeldung und Admin | apps/local, apps/web: Eingabe, Zuordnung zur angemeldeten Sitzung, Admin-Leseliste und Escaping, nachgewiesen per HTTP und Chromium | P1 DB-Persistenz, Zustandswechsel, Aufbewahrung, Bilder und Support-Kommunikation fehlen. Keine Dateien oder Nachrichten versandt. |
-| Rollen und Verwaltungen | Native Testrollen Bürger, Kasse und Admin in HTTP und Chromium; Bankkern mit mehreren Rollen und scoping-Tests | P0 keine vollständige Rollen-/Rechteparität, Operator/Polizei/Parlament/Gast nicht im Portal integriert, Rechte nicht an Supabase angebunden. |
+| Rollen und Verwaltungen | Native Testrollen Bürger, Kasse, Operator und Admin in HTTP und Chromium; Bankkern mit mehreren Rollen und scoping-Tests | P0 keine vollständige Rollen-/Rechteparität, Polizei/Parlament/Gast nicht im Portal integriert, Rechte nicht an Supabase angebunden. |
 | Android Portal und Offline-Admin | crates/offline-admin: SASROSTER1 AES-GCM, 991 synthetische Datensätze, Alt-QR-Suche, lokale Schlüsselcallback-Grenze, Sperren, erneutes Öffnen nach Prozessneustart; Offline-CLI prüft Rahmen, ohne Namen/Schlüssel zu lesen | P0 vorhandene Android-Keystore/RSA-Brücke, native Speicherung, Kamera, Gerätetest, Release-Signatur und Update/APK fehlen. Android-Build nicht belegt. |
-| Cloudflare/WASM | apps/worker: Rust/wasm32 Workers-Laufzeit mit Health-Endpunkt; Rust-Release-Build wasm32 für drei Pakete | P0 Edge-Auth/RPC/Ratelimits und API-Routen fehlen; kein Cloudflare-Deployment oder produktiver Canary. |
-| Abstimmungen / Anwesenheit / Arbeitszeiten | Legacy in BASELINE inventarisiert | P1 noch nicht portiert, keine Produktiv- oder Geräteabnahme. |
+| Cloudflare/WASM | apps/worker: Rust/wasm32 Workers-Laufzeit mit Health-Endpunkt; Release-WASM und Worker-Bundle, lokale workerd-Laufzeit mit 200/404/404 geprüft | P0 Edge-Auth/RPC/Ratelimits und API-Routen fehlen; kein Cloudflare-Deployment oder produktiver Canary. |
+| Abstimmungen / Anwesenheit / Arbeitszeiten | crates/civics, crates/attendance; lokale Testwahl (eine Stimme, keine Zwischensummen, nur Aggregate nach Abschluss) sowie kurzlebiger Test-Anwesenheits-QR, Operator-Scan per Eingabe und einmalige Buchung. Rust-, HTTP- und Chromium-Tests einschließlich QR-Dekodierung. | P0 Persistenz über Legacy-RPC/RLS, echtes Rollen-/Schulregister und gedruckte Alt-QRs fehlen. P1 Arbeitszeit, automatische Kamera und vollständige Sitzungsverwaltung nicht portiert. |
 | Shops, Räume, Veranstaltungen, Blog, Schwarzes Brett, Fundbüro, Ausweis-Shop | Legacy in BASELINE inventarisiert | P1 noch nicht portiert. Alte offene Drafts nicht als neue Funktionen gezählt. |
 | ViSA / Mail / Webhooks / Integrationen / NFC / Provisioning | Legacy- und Quellreferenzen inventarisiert, neue CLI nur für Offline-Transfer-Framing | P1 keine Edge-Function-Parität, keine Versand-, Transaktions- oder Webhooks (auch keine neuen Konten oder Ressourcen). |
 | Abhängigkeiten und Rollback | Cargo.lock, native Loopback-Startanleitung, kein automatisches Deployment, dokumentierter Rückweg | P0 Freigabe- und Rückkehrtest im genehmigten Staging; verbindliche Free-Tier-Kapazität bei späterer Veröffentlichung prüfen. |
 
 ## Gemessene und tatsächlich ausgeführte Prüfungen
-- `cargo test --locked --workspace`: 36 Rust-Tests (13 Bank, 11 Offline,
-  8 Web, 4 HTTP). Die 17 Legacy-Quelltests davon getrennt.
+- `cargo test --locked --workspace`: 60 Rust-Tests (13 Bank, 11 Offline,
+  10 Web, 6 HTTP, 10 Abstimmung, 10 Anwesenheit). Die 17 Legacy-Quelltests davon getrennt.
 - Chromium-E2E: drei getrennte Browserprofile für Kasse, Bürger und Admin,
   1280 px und 375 px. QR per ZXing aus dem Bild dekodiert und mit UUID
   abgeglichen. Guthaben 10,00 → 7,75 → 10,00 nach Rückbuchung; Textmeldung,
-  Admin-Ansicht, Ausweis, Abmeldung und Tastatursprung. Erste Ausführung fand
+  Admin-Ansicht, Ausweis, Abmeldung und Tastatursprung. Erweiterung mit
+  getrenntem Operator: SAS-ATTEND-Testcode aus Bild dekodiert, eine Teilnahme
+  erfasst; Abstimmung ohne Zwischensummen, nach Schließung 1:0. Erste Ausführung fand
   bei normalem Form-POST einen Referrer/Origin-Fehler, der vor dem erfolgreichen
   Wiederholungslauf korrigiert wurde. Keine physische Kamera verwendet.
 - Isolierter Loopback-Lasttest: 991 unterschiedliche synthetische Bürger,
-  3.000 HTTP-Anfragen, 32 parallele Clients, 0 Fehler, 2,634 s, p95 62,77 ms
-  (Debug-Build auf diesem Rechner, keine Worker-/Postgres-Kapazitätsaussage).
+  3.000 HTTP-Anfragen, 32 parallele Clients, 0 Fehler, 1,277 s, p95 30,77 ms
+  (Linux-Release-Build auf diesem Rechner, keine Worker-/Postgres-Kapazitätsaussage).
   Profil: lokale Anmeldung und Ausweis, kein kombinierter Bank-Lasttest.
 - Rust-stable Release-Compile für `wasm32-unknown-unknown`: `roth-edge`,
-  `roth-vegas-web` und `roth-offline-admin` erfolgreich. Worker-Bundling und
-  Emulation stehen getrennt vom Roh-WASM-Build.
+  `roth-vegas-web` und `roth-offline-admin` erfolgreich. Worker-Bundle erstellt und
+  im lokalen workerd (Miniflare 4.20260730.0) geprüft: GET /healthz 200,
+  GET / und POST /healthz 404. Alte asynchrone Buildvariante hing im lokalen
+  Emulator; die Health-Route hat keine asynchrone Abhängigkeit und nutzt den
+  synchronen Rust-WASM-Export. Keine fiktive Auth- oder API-Route.
+- Linux x86-64 Release gestartet und getestet. Windows x64 als PE32+
+  cross-kompiliert, Importliste geprüft; kein erreichbarer Windows-Rechner
+  für einen Laufzeittest. Android-APK nicht erstellt.
 - Repo-eigene Prüfung auf vertrauliche Exporte ohne Treffer. Kein Ersatz für
   eine vollständige Secret-/Abhängigkeitsprüfung.
 - Keine aktive Produktions-API, Produktionstabelle, echte Kamera, Android-App,
