@@ -1,0 +1,470 @@
+#![forbid(unsafe_code)]
+
+use axum::{
+    Form, Router,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use roth_bank::{Actor, Bank, Role};
+use roth_vegas_web as web;
+use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use uuid::Uuid;
+
+const TTL: u64 = 3600;
+const PASSWORD: &str = "nur-lokal";
+const HOSTS: &[&str] = &["127.0.0.1", "localhost"];
+const COOKIE: &str = "roth_local_sid";
+
+#[derive(Clone)]
+struct Session {
+    actor: Option<Actor>,
+    csrf: String,
+    expires: u64,
+    confirmation: Option<(String, String)>,
+}
+#[derive(Default)]
+struct Memory {
+    sessions: HashMap<String, Session>,
+    reports: Vec<(u64, String, String)>,
+    failed_logins: Vec<u64>,
+}
+#[derive(Clone)]
+struct App {
+    memory: Arc<Mutex<Memory>>,
+    bank: Arc<Bank>,
+}
+#[derive(Deserialize)]
+struct Input {
+    csrf: String,
+    login: Option<String>,
+    password: Option<String>,
+    token: Option<String>,
+    nonce: Option<String>,
+    amount: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    #[serde(default)]
+    original_tx: Option<u64>,
+}
+
+pub fn app() -> Router {
+    let bank = Bank::new((1..=993).map(|id| (id, if id <= 991 { 1_000 } else { 0 })))
+        .expect("valid synthetic opening balances");
+    Router::new()
+        .route(
+            "/healthz",
+            get(|| async { "roth-local: synthetic loopback only" }),
+        )
+        .route(
+            "/app.css",
+            get(|| async { ([("content-type", "text/css; charset=utf-8")], web::CSS) }),
+        )
+        .route("/", get(home))
+        .route("/login", post(login))
+        .route("/logout", post(logout))
+        .route("/id", get(identity))
+        .route("/profile", get(profile))
+        .route("/pay", get(pay_view).post(pay))
+        .route("/cash", get(cash_view).post(cash))
+        .route("/refund", post(refund))
+        .route("/report", get(report_view).post(report))
+        .route("/admin", get(admin))
+        .layer(DefaultBodyLimit::max(8_192))
+        .layer(axum::middleware::from_fn(local_headers))
+        .with_state(App {
+            memory: Arc::new(Mutex::new(Memory::default())),
+            bank: Arc::new(bank),
+        })
+}
+
+async fn local_headers(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    if !valid_origin(req.headers()) {
+        return fail(StatusCode::FORBIDDEN, "Nur direkter lokaler Zugriff.");
+    }
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    for (name, value) in [
+        ("cache-control", "no-store"),
+        ("referrer-policy", "same-origin"),
+        ("x-content-type-options", "nosniff"),
+        (
+            "content-security-policy",
+            "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        ),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    res
+}
+
+fn valid_origin(headers: &HeaderMap) -> bool {
+    let host = headers
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let parse_host = |name| HOSTS.contains(&name);
+    let valid_host = host.rsplit_once(':').map_or_else(
+        || parse_host(host),
+        |(name, port)| parse_host(name) && port.parse::<u16>().is_ok(),
+    );
+    valid_host
+        && headers.get("origin").is_none_or(|origin| {
+            origin
+                .to_str()
+                .is_ok_and(|origin| origin == format!("http://{host}"))
+        })
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock")
+        .as_secs()
+}
+fn fresh() -> String {
+    Uuid::new_v4().to_string()
+}
+fn fail(code: StatusCode, details: &str) -> Response {
+    (code, Html(web::error(code.as_u16(), details))).into_response()
+}
+fn page(body: String) -> Response {
+    Html(body).into_response()
+}
+fn cookie_id(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get("cookie")?
+        .to_str()
+        .ok()?
+        .split(';')
+        .filter_map(|part| part.trim().split_once('='))
+        .find_map(|(key, value)| (key == COOKIE).then_some(value))
+}
+fn set_cookie(mut response: Response, id: &str, seconds: u64) -> Response {
+    let value = format!("{COOKIE}={id}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict");
+    response.headers_mut().insert(
+        "set-cookie",
+        HeaderValue::from_str(&value).expect("ASCII cookie"),
+    );
+    response
+}
+fn new_session(memory: &mut Memory, actor: Option<Actor>) -> Option<(String, Session)> {
+    memory.sessions.retain(|_, s| s.expires > now());
+    if memory.sessions.len() >= 5_000 {
+        return None;
+    }
+    let id = fresh();
+    let session = Session {
+        actor,
+        csrf: fresh(),
+        expires: now() + TTL,
+        confirmation: None,
+    };
+    memory.sessions.insert(id.clone(), session.clone());
+    Some((id, session))
+}
+fn session(app: &App, headers: &HeaderMap) -> Option<(String, Session)> {
+    let id = cookie_id(headers)?;
+    let memory = app.memory.lock().unwrap();
+    let s = memory.sessions.get(id)?;
+    (s.expires > now()).then(|| (id.to_owned(), s.clone()))
+}
+fn actor(app: &App, headers: &HeaderMap, csrf: Option<&str>) -> Option<(String, Session, Actor)> {
+    let (id, s) = session(app, headers)?;
+    let actor = s.actor?;
+    csrf.is_none_or(|token| token == s.csrf)
+        .then_some((id, s, actor))
+}
+fn denied() -> Response {
+    fail(
+        StatusCode::FORBIDDEN,
+        "Für diese Aktion fehlt die Anmeldung oder Berechtigung.",
+    )
+}
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::Admin => "Admin",
+        Role::Cashier => "Kasse",
+        _ => "Bürger",
+    }
+}
+fn account_for(login: &str) -> Option<Actor> {
+    match login {
+        "test-kasse" => Some(Actor {
+            account: 992,
+            role: Role::Cashier,
+        }),
+        "test-admin" => Some(Actor {
+            account: 993,
+            role: Role::Admin,
+        }),
+        value => {
+            let code = value.strip_prefix("test-")?;
+            if code.len() != 4 || !code.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let account = code.parse::<u64>().ok()?;
+            (1..=991).contains(&account).then_some(Actor {
+                account,
+                role: Role::Citizen,
+            })
+        }
+    }
+}
+
+async fn home(State(app): State<App>, headers: HeaderMap) -> Response {
+    if let Some((_, s)) = session(&app, &headers) {
+        if let Some(a) = s.actor {
+            return match app.bank.balance(a, a.account) {
+                Ok(amount) => page(web::dashboard(&s.csrf, role_name(a.role), amount)),
+                Err(_) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Testguthaben derzeit nicht verfügbar.",
+                ),
+            };
+        }
+        return page(web::login(&s.csrf, None));
+    }
+    let Some((id, s)) = new_session(&mut app.memory.lock().unwrap(), None) else {
+        return fail(StatusCode::SERVICE_UNAVAILABLE, "Sitzungslimit erreicht.");
+    };
+    set_cookie(page(web::login(&s.csrf, None)), &id, TTL)
+}
+async fn login(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
+    let Some((id, s)) = session(&app, &headers) else {
+        return denied();
+    };
+    if s.actor.is_some() || input.csrf != s.csrf {
+        return denied();
+    }
+    let mut memory = app.memory.lock().unwrap();
+    if memory
+        .sessions
+        .get(&id)
+        .is_none_or(|current| current.expires <= now() || current.actor.is_some())
+    {
+        return denied();
+    }
+    memory.failed_logins.retain(|time| *time + 60 > now());
+    if memory.failed_logins.len() >= 25 {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zu viele Fehlversuche. Bitte kurz warten.",
+        );
+    }
+    let Some(a) = input
+        .login
+        .as_deref()
+        .and_then(account_for)
+        .filter(|_| input.password.as_deref() == Some(PASSWORD))
+    else {
+        memory.failed_logins.push(now());
+        return (
+            StatusCode::UNAUTHORIZED,
+            Html(web::login(
+                &s.csrf,
+                Some("Lokale Test-Anmeldedaten stimmen nicht."),
+            )),
+        )
+            .into_response();
+    };
+    memory.sessions.remove(&id);
+    let Some((next, _)) = new_session(&mut memory, Some(a)) else {
+        return fail(StatusCode::SERVICE_UNAVAILABLE, "Sitzungslimit erreicht.");
+    };
+    set_cookie(Redirect::to("/").into_response(), &next, TTL)
+}
+async fn logout(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
+    let Some((id, _, _)) = actor(&app, &headers, Some(&input.csrf)) else {
+        return denied();
+    };
+    app.memory.lock().unwrap().sessions.remove(&id);
+    set_cookie(Redirect::to("/").into_response(), "", 0)
+}
+async fn identity(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    page(web::identity(
+        &s.csrf,
+        &format!("{:05}", 50_000 + a.account),
+        &format!("TEST-{:04}", a.account),
+    ))
+}
+async fn profile(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    page(web::profile(&s.csrf, role_name(a.role)))
+}
+async fn pay_view(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, _)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    page(web::payment(&s.csrf, None))
+}
+async fn pay(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
+    let Some((id, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
+        return denied();
+    };
+    let Some(token) = input.token.filter(|t| Uuid::parse_str(t).is_ok()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Html(web::payment(
+                &s.csrf,
+                Some("Ungültiges Test-Zahlungstoken."),
+            )),
+        )
+            .into_response();
+    };
+    if let Some(nonce) = input.nonce {
+        let mut memory = app.memory.lock().unwrap();
+        let Some(active) = memory.sessions.get_mut(&id) else {
+            return denied();
+        };
+        if active.confirmation.as_ref() != Some(&(token.clone(), nonce.clone())) {
+            return denied();
+        }
+        return match app.bank.pay(a, &token, now(), &nonce) {
+            Ok(receipt) => {
+                active.confirmation = None;
+                page(web::receipt(&s.csrf, &receipt.id.to_string()))
+            }
+            Err(_) => fail(
+                StatusCode::CONFLICT,
+                "Zahlung nicht möglich: Status, Ablauf und Guthaben prüfen.",
+            ),
+        };
+    }
+    match app.bank.inspect_payment(a, &token, now()) {
+        Ok(payment) => {
+            let nonce = fresh();
+            let mut memory = app.memory.lock().unwrap();
+            let Some(active) = memory.sessions.get_mut(&id) else {
+                return denied();
+            };
+            active.confirmation = Some((token.clone(), nonce.clone()));
+            page(web::confirm_payment(
+                &s.csrf,
+                &token,
+                &nonce,
+                &format!("Testkonto {}", payment.recipient),
+                payment.amount,
+            ))
+        }
+        Err(_) => fail(StatusCode::NOT_FOUND, "Offene Testzahlung nicht gefunden."),
+    }
+}
+async fn cash_view(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    if !matches!(a.role, Role::Cashier | Role::Admin) {
+        return denied();
+    }
+    page(web::create_payment(&s.csrf, None))
+}
+async fn cash(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
+        return denied();
+    };
+    if !matches!(a.role, Role::Cashier | Role::Admin) {
+        return denied();
+    }
+    let Some(amount) = input
+        .amount
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| (1..=100_000).contains(v))
+    else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Html(web::create_payment(
+                &s.csrf,
+                Some("Gib einen gültigen Betrag in Cent ein."),
+            )),
+        )
+            .into_response();
+    };
+    let token = fresh();
+    match app
+        .bank
+        .create_payment(a, a.account, amount, &token, now(), now() + 300, &token)
+    {
+        Ok(_) => page(web::payment_token(&s.csrf, &token, amount)),
+        Err(_) => fail(
+            StatusCode::CONFLICT,
+            "Testzahlung konnte nicht angelegt werden.",
+        ),
+    }
+}
+async fn refund(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
+        return denied();
+    };
+    if !matches!(a.role, Role::Admin) {
+        return denied();
+    }
+    let Some(tx) = input.original_tx else {
+        return fail(StatusCode::BAD_REQUEST, "Belegnummer fehlt.");
+    };
+    match app.bank.refund(a, tx, &format!("refund:{tx}")) {
+        Ok(receipt) => page(web::refund_receipt(&s.csrf, &receipt.id.to_string())),
+        Err(_) => fail(StatusCode::CONFLICT, "Rückbuchung nicht möglich."),
+    }
+}
+async fn report_view(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, _)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    page(web::report(&s.csrf, None))
+}
+async fn report(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
+        return denied();
+    };
+    let title = input.title.unwrap_or_default().trim().to_owned();
+    let description = input.description.unwrap_or_default().trim().to_owned();
+    if title.is_empty() || title.len() > 120 || description.is_empty() || description.len() > 2_000
+    {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "Titel oder Beschreibung fehlt oder ist zu lang.",
+        );
+    }
+    let mut memory = app.memory.lock().unwrap();
+    if memory.reports.len() >= 1_000 {
+        return fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Lokaler Testspeicher voll.",
+        );
+    }
+    memory.reports.push((a.account, title, description));
+    page(web::report(
+        &s.csrf,
+        Some("Testmeldung in dieser laufenden lokalen Sitzung gespeichert."),
+    ))
+}
+
+async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    if a.role != Role::Admin {
+        return denied();
+    }
+    let memory = app.memory.lock().unwrap();
+    let reports = memory
+        .reports
+        .iter()
+        .rev()
+        .take(100)
+        .map(|(_, title, description)| (title.clone(), description.clone()))
+        .collect::<Vec<_>>();
+    page(web::administrative(&s.csrf, &reports, None))
+}

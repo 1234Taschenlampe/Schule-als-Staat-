@@ -1,0 +1,3 @@
+[workspace]
+members = ["apps/local", "apps/web", "apps/worker", "crates/bank", "crates/offline-admin"]
+resolver = "3"

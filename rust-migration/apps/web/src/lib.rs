@@ -1,0 +1,464 @@
+#![forbid(unsafe_code)]
+
+//! Server-side presentation only. The HTTP adapter authenticates, authorizes,
+//! validates CSRF and input, and owns all state and payment decisions.
+use std::fmt::Write as _;
+
+pub const CSS: &str = include_str!("app.css");
+
+fn escaped(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => result.push_str("&amp;"),
+            '<' => result.push_str("&lt;"),
+            '>' => result.push_str("&gt;"),
+            '"' => result.push_str("&quot;"),
+            '\'' => result.push_str("&#39;"),
+            '\0' => result.push('�'),
+            _ => result.push(c),
+        }
+    }
+    result
+}
+
+fn hidden(name: &'static str, value: &str) -> String {
+    format!(
+        r#"<input type="hidden" name="{name}" value="{}">"#,
+        escaped(value)
+    )
+}
+
+fn form(action: &'static str, csrf: &str, body: &str) -> String {
+    let csrf = hidden("csrf", csrf);
+    format!(r#"<form method="post" action="{action}">{csrf}{body}</form>"#)
+}
+
+fn page(title: &str, current: &'static str, body: &str, authenticated: bool) -> String {
+    let mut nav = String::new();
+    if authenticated {
+        nav.push_str(r#"<nav aria-label="Hauptnavigation">"#);
+        for (url, label) in [
+            ("/", "Start"),
+            ("/pay", "Bezahlen"),
+            ("/id", "Ausweis"),
+            ("/profile", "Profil"),
+        ] {
+            let active = if current == url {
+                r#" aria-current="page""#
+            } else {
+                ""
+            };
+            write!(nav, r#"<a href="{url}"{active}>{label}</a>"#).expect("String writing");
+        }
+        nav.push_str("</nav>");
+    }
+    let title = escaped(title);
+    format!(
+        r##"<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow"><title>{title} · Roth Vegas</title><link rel="stylesheet" href="/app.css"></head>
+<body><a class="skip" href="#content">Zum Inhalt</a><header><div class="wrap"><a class="brand" href="/">Roth Vegas</a>{nav}</div></header>
+<main id="content" class="wrap" tabindex="-1"><h1>{title}</h1>{body}</main>
+<footer><div class="wrap">Isolierte Rust-Vorschau · Nur synthetische Testdaten</div></footer></body></html>"##
+    )
+}
+
+fn message(text: Option<&str>, error: bool) -> String {
+    let (class, role) = if error {
+        ("message error", "alert")
+    } else {
+        ("message", "status")
+    };
+    text.map_or_else(String::new, |text| {
+        format!(r#"<p class="{class}" role="{role}">{}</p>"#, escaped(text))
+    })
+}
+
+fn amount(value: i64) -> String {
+    let units = value.unsigned_abs();
+    let sign = if value.is_negative() { "−" } else { "" };
+    format!("{sign}{},{:02}", units / 100, units % 100)
+}
+
+fn details(rows: &[(&str, &str)]) -> String {
+    let mut body = String::from(r#"<dl class="details">"#);
+    for &(label, value) in rows {
+        write!(
+            body,
+            "<div><dt>{}</dt><dd>{}</dd></div>",
+            escaped(label),
+            escaped(value)
+        )
+        .expect("String writing");
+    }
+    body.push_str("</dl>");
+    body
+}
+
+fn role_name(role: &str) -> &str {
+    match role {
+        "citizen" | "member" => "Bürgerkonto",
+        "guest" => "Gastkonto",
+        "operator" => "Operator",
+        "admin" => "Administration",
+        "cashier" => "Kassenpersonal",
+        "merchant" => "Händlerkonto",
+        "police" => "Polizei",
+        "parliament" => "Parlament",
+        _ => role,
+    }
+}
+
+pub fn login(csrf: &str, error: Option<&str>) -> String {
+    let form = form(
+        "/login",
+        csrf,
+        r#"<label for="login">SAS-Login</label><input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" aria-describedby="login-help" required>
+<p class="help" id="login-help">Verwende ein synthetisches Testkonto. Im Original ist die sechsstellige Login-Nummer von der fünfstelligen SAS-Nummer getrennt.</p>
+<label for="password">Passwort</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+<button type="submit">Anmelden</button>"#,
+    );
+    page(
+        "Anmeldung",
+        "/",
+        &format!("{}{form}", message(error, true)),
+        false,
+    )
+}
+
+pub fn dashboard(_csrf: &str, role: &str, balance_minor: i64) -> String {
+    let summary = details(&[
+        ("Rolle", role_name(role)),
+        ("Guthaben", &amount(balance_minor)),
+    ]);
+    let cashier = if matches!(role, "cashier" | "admin" | "Kasse" | "Admin") {
+        r#"<p><a href="/cash">Zur Kasse</a></p>"#
+    } else {
+        ""
+    };
+    let administrative = if matches!(role, "admin" | "Admin") {
+        r#"<p><a href="/admin">Zur Verwaltung</a></p>"#
+    } else {
+        ""
+    };
+    page(
+        "Start",
+        "/",
+        &format!(
+            r#"{summary}<p><a href="/id">Zum Bürgerausweis</a></p><p><a href="/pay">Zahlung prüfen</a></p>{cashier}{administrative}"#
+        ),
+        true,
+    )
+}
+
+pub fn payment(csrf: &str, error: Option<&str>) -> String {
+    let form = form(
+        "/pay",
+        csrf,
+        r#"<label for="token">Zahlungscode</label>
+<input id="token" name="token" type="text" autocomplete="off" spellcheck="false" maxlength="36" aria-describedby="token-help" required>
+<p class="help" id="token-help">Gib den Code für die Zahlung ein. Im nächsten Schritt prüfst du Betrag und Empfänger.</p>
+<button type="submit">Zahlung prüfen</button>"#,
+    );
+    page(
+        "Bezahlen",
+        "/pay",
+        &format!("{}{form}", message(error, true)),
+        true,
+    )
+}
+
+pub fn confirm_payment(
+    csrf: &str,
+    token: &str,
+    nonce: &str,
+    recipient: &str,
+    amount_minor: i64,
+) -> String {
+    let summary = details(&[("Empfänger", recipient), ("Betrag", &amount(amount_minor))]);
+    let fields = format!(
+        r#"{}{}<button type="submit">Zahlung bestätigen</button>"#,
+        hidden("token", token),
+        hidden("nonce", nonce)
+    );
+    let form = form("/pay", csrf, &fields);
+    page(
+        "Zahlung bestätigen",
+        "/pay",
+        &format!(
+            r#"<p>Prüfe Betrag und Empfänger, bevor du bestätigst.</p>{summary}{form}<p><a href="/pay">Abbrechen</a></p>"#
+        ),
+        true,
+    )
+}
+
+pub fn receipt(_csrf: &str, receipt_id: &str) -> String {
+    let summary = details(&[("Belegnummer", receipt_id)]);
+    page(
+        "Zahlung abgeschlossen",
+        "/pay",
+        &format!(r#"{summary}<p><a href="/">Zum Start</a></p>"#),
+        true,
+    )
+}
+
+pub fn refund_receipt(_csrf: &str, receipt_id: &str) -> String {
+    let summary = details(&[("Belegnummer", receipt_id)]);
+    page(
+        "Rückbuchung abgeschlossen",
+        "",
+        &format!(r#"{summary}<p><a href="/admin">Zur Verwaltung</a></p>"#),
+        true,
+    )
+}
+
+pub fn identity(_csrf: &str, sas: &str, citizen_id: &str) -> String {
+    let sas = if sas.is_empty() {
+        "Nicht zugewiesen"
+    } else {
+        sas
+    };
+    let summary = details(&[("SAS-Nummer", sas), ("Bürgerkennung", citizen_id)]);
+    page(
+        "Bürgerausweis",
+        "/id",
+        &format!(
+            r#"{summary}<p class="help">Kein amtlicher Ausweis. Eine Prüfung gedruckter QR-Ausweise ist hier noch nicht verfügbar.</p>"#
+        ),
+        true,
+    )
+}
+
+pub fn profile(csrf: &str, role: &str) -> String {
+    let summary = details(&[("Rolle", role_name(role))]);
+    let form = form(
+        "/logout",
+        csrf,
+        r#"<button type="submit" class="secondary">Abmelden</button>"#,
+    );
+    page(
+        "Profil",
+        "/profile",
+        &format!(
+            r#"{summary}<p><a href="/report">Fehler melden</a></p><p class="help">Wenn du dein Passwort vergessen hast, melde dich beim SAS IT-Support.</p>{form}"#
+        ),
+        true,
+    )
+}
+
+pub fn report(csrf: &str, status: Option<&str>) -> String {
+    let form = form(
+        "/report",
+        csrf,
+        r#"<label for="title">Titel</label><input id="title" name="title" maxlength="120" type="text" required>
+<label for="description">Beschreibung</label><textarea id="description" name="description" rows="6" maxlength="2000" aria-describedby="report-help" required></textarea>
+<p id="report-help" class="help">Beschreibe kurz, was du gemacht hast und was passiert ist. Keine Namen oder Zugangsdaten eintragen.</p>
+<button type="submit">Fehler melden</button>"#,
+    );
+    page(
+        "Fehler melden",
+        "/profile",
+        &format!("{}{form}", message(status, false)),
+        true,
+    )
+}
+
+pub fn administrative(csrf: &str, reports: &[(String, String)], status: Option<&str>) -> String {
+    let mut list = String::new();
+    if reports.is_empty() {
+        list.push_str("<p>Keine Meldungen vorhanden.</p>");
+    } else {
+        list.push_str(r#"<dl class="details">"#);
+        for (title, description) in reports {
+            write!(
+                list,
+                "<div><dt>{}</dt><dd>{}</dd></div>",
+                escaped(title),
+                escaped(description)
+            )
+            .expect("String writing");
+        }
+        list.push_str("</dl>");
+    }
+    let refund = form(
+        "/refund",
+        csrf,
+        r#"<label for="original_tx">Ursprüngliche Belegnummer</label>
+<input id="original_tx" name="original_tx" type="text" autocomplete="off" spellcheck="false" maxlength="64" required aria-describedby="refund-help">
+<p class="help" id="refund-help">Eine erfolgreiche Rückbuchung wird im lokalen Testkonto direkt ausgeführt. Prüfe die Belegnummer vor dem Absenden.</p>
+<button type="submit">Zahlung zurückbuchen</button>"#,
+    );
+    page(
+        "Verwaltung",
+        "",
+        &format!(
+            r#"{}<h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
+            message(status, false)
+        ),
+        true,
+    )
+}
+
+pub fn error(status: u16, details: &str) -> String {
+    let title = match status {
+        400 => "Ungültige Eingabe",
+        401 => "Anmeldung erforderlich",
+        403 => "Kein Zugriff",
+        404 => "Seite nicht gefunden",
+        409 => "Vorgang nicht möglich",
+        429 => "Zu viele Versuche",
+        _ => "Seite nicht verfügbar",
+    };
+    let summary = message(Some(details), true);
+    page(
+        title,
+        "",
+        &format!(r#"{summary}<p><a href="/">Zum Start</a></p>"#),
+        false,
+    )
+}
+
+pub fn create_payment(csrf: &str, error: Option<&str>) -> String {
+    let form = form(
+        "/cash",
+        csrf,
+        r#"<p>Die Vorschau bucht die Zahlung erst nach Bestätigung auf dein synthetisches Kassenkonto.</p>
+<label for="amount">Betrag in kleinster Währungseinheit</label>
+<input id="amount" name="amount" type="text" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="12" required>
+<button type="submit">Zahlungscode erstellen</button>"#,
+    );
+    page(
+        "Zahlungscode erstellen",
+        "/pay",
+        &format!("{}{form}", message(error, true)),
+        true,
+    )
+}
+
+fn token_qr(token: &str) -> Option<String> {
+    use qrcode::{Color, QrCode};
+
+    // Keep the preview QR scoped to the opaque payment identifier. In
+    // particular, never inject supplied text into the SVG DOM or link it.
+    if token.len() != 36
+        || !token.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit() || matches!(b, b'a'..=b'f')
+            }
+        })
+    {
+        return None;
+    }
+    let code = QrCode::new(token.as_bytes()).ok()?;
+    let width = code.width();
+    let side = width + 8;
+    let mut dark = String::new();
+    for y in 0..width {
+        for x in 0..width {
+            if code[(x, y)] == Color::Dark {
+                write!(dark, "M{},{}h1v1h-1z", x + 4, y + 4).expect("String writing");
+            }
+        }
+    }
+    Some(format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" class="payment-qr" role="img" aria-label="QR-Code mit dem Zahlungscode der Testumgebung" viewBox="0 0 {side} {side}" width="216" height="216" shape-rendering="crispEdges"><rect width="{side}" height="{side}" fill="white"/><path d="{dark}" fill="black"/></svg>"#
+    ))
+}
+
+pub fn payment_token(_csrf: &str, token: &str, amount_minor: i64) -> String {
+    let summary = details(&[("Zahlungscode", token), ("Betrag", &amount(amount_minor))]);
+    let qr = token_qr(token).unwrap_or_default();
+    page("Zahlungscode", "/pay", &format!("{summary}{qr}<p>Mit dem Code kann der Zahlende die Zahlungsdaten vor dem Bestätigen prüfen.</p><p class=\"help\">Die Vorschau kodiert nur den Test-Zahlungscode, keinen produktiven Zahlungslink. Du kannst den Code auch manuell eingeben.</p>"), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_and_attribute_contexts_encode_markup_metacharacters() {
+        let special = "<&>\"'";
+        let doc = confirm_payment(special, special, special, special, 509);
+        assert!(doc.contains("&lt;&amp;&gt;&quot;&#39;"));
+        assert!(!doc.contains(special));
+        assert!(doc.contains("5,09"));
+        assert!(!doc.contains(r#"name="amount""#));
+        assert!(!doc.contains(r#"name="recipient""#));
+    }
+
+    #[test]
+    fn login_is_post_and_not_a_link_with_credentials() {
+        let doc = login("synthetic-value", None);
+        assert!(doc.contains(r#"method="post" action="/login""#));
+        assert!(doc.contains(r#"autocomplete="current-password""#));
+        assert!(doc.contains(r#"lang="de""#));
+        assert!(doc.contains(r##" href="#content""##));
+        assert!(!doc.contains("<script"));
+    }
+
+    #[test]
+    fn dashboard_and_profile_include_navigation_and_protected_actions() {
+        assert!(dashboard("csrf", "citizen", 2500).contains("25,00"));
+        let doc = profile("synthetic-csrf", "admin");
+        assert!(doc.contains(r#"href="/profile" aria-current="page""#));
+        assert!(doc.contains(r#"method="post" action="/logout""#));
+        assert!(doc.contains(r#"name="csrf" value="synthetic-csrf""#));
+        assert!(doc.contains("Administration"));
+    }
+
+    #[test]
+    fn shows_leading_zero_in_sas_number_and_no_fake_qr() {
+        let doc = identity("unused", "00123", "SYNTHETIC0");
+        assert!(doc.contains("00123"));
+        assert!(!doc.contains("<img"));
+        assert!(doc.contains("noch nicht verfügbar"));
+    }
+
+    #[test]
+    fn only_cashiers_and_admins_see_tills_navigation() {
+        for role in ["cashier", "admin", "Kasse", "Admin"] {
+            assert!(dashboard("csrf", role, 0).contains(r#"href="/cash""#));
+        }
+        for role in ["citizen", "Bürger", "operator", "guest", "not-cashier"] {
+            assert!(!dashboard("csrf", role, 0).contains(r#"href="/cash""#));
+        }
+    }
+
+    #[test]
+    fn administrative_report_text_is_escaped_and_refund_is_post() {
+        let doc = administrative(
+            "csrf",
+            &[("<&>".into(), "test & kontrollieren".into())],
+            None,
+        );
+        assert!(doc.contains("&lt;&amp;&gt;"));
+        assert!(!doc.contains("<&>"));
+        assert!(doc.contains(r#"method="post" action="/refund""#));
+        assert!(doc.contains(r#"name="original_tx""#));
+        assert!(dashboard("csrf", "Admin", 0).contains(r#"href="/admin""#));
+        assert!(!dashboard("csrf", "Kasse", 0).contains(r#"href="/admin""#));
+    }
+
+    #[test]
+    fn synthetic_payment_token_has_inline_qr_and_manual_fallback() {
+        let token = "00000000-0000-4000-8000-000000000001";
+        let doc = payment_token("csrf", token, 100);
+        assert!(doc.contains("<svg"));
+        assert!(doc.contains("viewBox="));
+        assert!(doc.contains("h1v1h-1z"));
+        assert!(doc.contains(token));
+        assert!(doc.contains("keinen produktiven Zahlungslink"));
+        let malformed = payment_token("csrf", "<&>", 100);
+        assert!(!malformed.contains("<svg"));
+        assert!(malformed.contains("&lt;&amp;&gt;"));
+    }
+
+    #[test]
+    fn exact_minor_unit_display_without_overflow() {
+        assert_eq!(amount(i64::MIN), "−92233720368547758,08");
+        assert_eq!(amount(0), "0,00");
+        assert_eq!(amount(1), "0,01");
+    }
+}
