@@ -78,15 +78,15 @@ function renderId(){
 const c=data[0],design=c?.design||"classic",theme=cardTheme(design),name=cardAccountLabel();
 return wrap(current,
  box("Mein digitaler Schülerausweis",idCard(theme,
- '<small>'+(/^SAS-[A-Z0-9]+$/i.test(name)?'Bürgerkennung':'Projektkonto')+'</small><h2>'+escapeHtml(name)+'</h2>',
- '<span>ID · '+escapeHtml(ctx.user.id.slice(0,8).toUpperCase())+'</span><span>GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span>',
+ '<small>'+(/^[0-9]{5}$/.test(name)?'SAS-Nummer':'Projektkonto')+'</small><h2>'+escapeHtml(name)+'</h2>',
+ '<span>GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span>',
  '<div class="sas-id-inline-qr" id="sas-permanent-card-qr" role="img" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div>')
- +msg("Der Ausweis zeigt nur deine Kontokennung. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
+ +msg("Der Ausweis zeigt deine fünfstellige SAS-Nummer, sofern sie bereits zugeordnet ist. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
  +'<div class="sas-role-chips"><strong>Deine Berufe:</strong> '+((ctx.schoolRoles?.jobs||[]).length?
    (ctx.schoolRoles.jobs||[]).map(j=>badge(j.label)).join(""):'<span class="sas-note">Noch keine Berufe zugewiesen</span>')+'</div>'
  +(idDesignUnavailable?'<div role="status">'+msg("Dein Design konnte nicht geladen werden. Der Ausweis verwendet vorübergehend das Standarddesign.")+btn("Design erneut laden","reload")+'</div>':form("card",'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Roth Vegas (Standard)","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Design speichern"))),
  headerActions(linkPage("Design-Galerie","gallery")+(ctx.schoolRoles?.operator&&ctx.profile?.role!=="admin"?linkPage("3D-Ausweis bestellen","cardshop"):""))+
- box("Schülerausweis verwenden",'<p class="sas-note">Zeige den passenden QR-Code am Kontrollpunkt oder an der Guthabenausgabe.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle oben den passenden QR-Code.</span></div>'));
+ box("Schülerausweis verwenden",'<p class="sas-note">Zeige den passenden QR-Code am Kontrollpunkt oder an der Guthabenausgabe.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+(/^[0-9]{5}$/.test(ctx.profile.sas_number||"")?btn("QR für lokale Admin-App","id-local-qr"):"")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle oben den passenden QR-Code.</span></div>'));
 }
 function renderGallery(){
  const currentDesign=data[0]?.design||"classic";
@@ -286,6 +286,18 @@ async function handle(action,id){
 const api=ctx.api,u=ctx.user.id;
 if(action==="navigate"){if(!pages[id]&&!["wallet","pay","register","votes","cardshop"].includes(id))throw Error("Seite unbekannt.");await ctx.navigate(id);return;}
 if(action==="reload"){await refresh();return;}
+if(action==="id-local-qr"){
+ const number=String(ctx.profile.sas_number||"");
+ const area=target.querySelector("#student-id-qr-code");
+ if(!area||!window.QRCode||!/^[0-9]{5}$/.test(number))throw Error("Keine fünfstellige SAS-Nummer verfügbar.");
+ area.replaceChildren();
+ new window.QRCode(area,{text:number,width:224,height:224,colorDark:"#000000",colorLight:"#ffffff"});
+ const caption=document.createElement("p");caption.className="sas-note";
+ caption.textContent="Nur für die lokale Bürgerzuordnung. Kein Zahlungs- oder Anwesenheitsnachweis.";
+ area.append(caption);
+ feedback("Zeige diesen QR-Code in der lokalen Admin-App.");
+ return;
+}
 if(action==="id-attendance-qr"||action==="id-credit-qr"){
  const rpcName=action==="id-credit-qr"?"my_student_card_code":"create_attendance_pass";
  const area=target.querySelector("#student-id-qr-code");
