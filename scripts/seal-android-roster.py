@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import csv
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,43 @@ def validate(source):
     return records
 
 
+def merge_card_codes(records, mapping_path):
+    """Match the server's pseudonymous export by exact internal login ID."""
+    mapping = {}
+    codes = set()
+    with mapping_path.open("r", encoding="utf-8-sig", newline="") as source:
+        reader = csv.DictReader(source)
+        if not {"login_id", "sas_number", "card_code"}.issubset(reader.fieldnames or []):
+            raise ValueError("Invalid mapping header")
+        for row in reader:
+            login = row["login_id"]
+            number = row["sas_number"] or ""
+            code = row["card_code"]
+            if (not LOGIN.fullmatch(login) or login in mapping
+                    or not re.fullmatch(r"[a-f0-9]{16}", code) or code in codes
+                    or (number and not re.fullmatch(r"[0-9]{5}", number))):
+                raise ValueError("Invalid mapping row")
+            mapping[login] = (number, code)
+            codes.add(code)
+            if len(mapping) > EXPECTED_COUNT:
+                raise ValueError("Too many mapping rows")
+    if set(mapping) != {row["login_id"] for row in records}:
+        raise ValueError("Mapping does not cover the verified roster")
+    merged = []
+    for row in records:
+        number, code = mapping[row["login_id"]]
+        local_number = row.get("local_number", "")
+        if number and local_number and number != local_number:
+            raise ValueError("Conflicting local number")
+        # Never overwrite a local number with a blank server value.
+        # The current server-issued code replaces only the previous card code.
+        item = dict(row, card_code=code)
+        if number:
+            item["local_number"] = number
+        merged.append(item)
+    return validate(json.dumps({"format_version": 1, "citizens": merged}))
+
+
 def seal(records, public_key):
     if not isinstance(public_key, rsa.RSAPublicKey) or public_key.key_size != 2048:
         raise ValueError("Invalid device key")
@@ -88,12 +126,13 @@ def main():
     parser.add_argument("device_key", type=Path, help="File containing the device's base64 public key")
     parser.add_argument("verified_roster", type=Path, help="Existing local format_version 1 manifest")
     parser.add_argument("output", type=Path, help="New encrypted transfer file, e.g. roster.sas")
+    parser.add_argument("--card-codes", type=Path, help="Private CSV with login_id,sas_number,card_code from the authorized database console")
     args = parser.parse_args()
     # Keep real inputs and outputs outside Git and build trees. Do not print paths or record values.
     repository = Path(__file__).resolve().parents[1]
     try:
         if any(path.resolve().is_relative_to(repository)
-               for path in (args.device_key, args.verified_roster, args.output)):
+               for path in (args.device_key, args.verified_roster, args.output, args.card_codes) if path is not None):
             raise ValueError("Repository path")
         with args.device_key.open("rb") as source:
             key = serialization.load_der_public_key(base64.b64decode(source.read(4096).strip(), validate=True))
@@ -102,6 +141,10 @@ def main():
         if len(data) > SOURCE_LIMIT:
             raise ValueError("Oversized source")
         records = validate(data)
+        if args.card_codes:
+            if args.card_codes.stat().st_size > SOURCE_LIMIT:
+                raise ValueError("Oversized mapping")
+            records = merge_card_codes(records, args.card_codes)
         encrypted = seal(records, key)
         with os.fdopen(os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as output:
             output.write(encrypted)
