@@ -27,3 +27,29 @@ Die Produktionsfassung und ihre aktiven RPC-Definitionen vor Änderungen erneut 
 - Vor der Löschung lassen sich umgestellte Definitionen und Worker-Dateien zur abgenommenen Vorgängerversion zurückführen. Nach der Löschung gibt es keinen automatischen Rückweg für Namen. Bei einem APK-Rollback die Installation erhalten und bei Bedarf einen mit demselben Schlüssel signierten Fix mit höherem Versionscode bereitstellen. Datenschutzhinweise erst nach tatsächlicher Umstellung und Prüfung aktualisieren. Pseudonymisierte Konten bleiben personenbezogen.
 
 Für diesen Kandidaten liegen keine Bestätigung des echten Geräteimports, keine Geräteabnahme und keine Live-Datenbank- oder Löschfreigabe vor.
+
+
+## Aktualisierung der lokalen Ausweis-QR-Zuordnung (07.12.2026)
+
+Die 991 permanenten Ausweiscodes wurden serverseitig vorbereitet; bestehende Codes wurden nicht rotiert. Auf dem autorisierten Offline-Rechner muss der bereits verifizierte Roster mit einem aktuellen pseudonymen Export zusammengeführt werden. Keine Klartexte, Codes oder Geräte-Dateien in das Repository, in Chats oder Synchronisationsordner kopieren.
+
+1. In der berechtigten Supabase-SQL-Konsole ausführen und ausschließlich auf den geschützten Rechner als CSV mit Spaltenüberschriften übertragen:
+
+```sql
+select r.login_id, r.sas_number, sc.short_code as card_code
+from public.school_roster_members r
+join public.profiles p on p.id=r.user_id
+join public.student_card_codes sc on sc.user_id=r.user_id
+where r.active and p.role<>'admin'
+order by r.login_id;
+```
+
+2. Die bestehende verifizierte Namensdatei, die aktuelle CSV und den öffentlichen Geräteschlüssel außerhalb des Checkouts aufbewahren. Anschließend ausführen:
+
+```sh
+python3 scripts/seal-android-roster.py /geschuetzt/geraet.pub /geschuetzt/citizens-private.json /geschuetzt/roster-neu.sas --card-codes /geschuetzt/qr-mapping.csv
+```
+
+Das Werkzeug verlangt exakt dieselben 991 internen Bürgerkennungen, eindeutige QR-Codes und widerspruchsfreie lokale Nummern. Leere Servernummern überschreiben keine lokale Nummer. Es erzeugt ausschließlich eine für das Zielgerät verschlüsselte Importdatei. Über USB übertragen und innerhalb von 24 Stunden in der Admin-App über **Importdatei aktualisieren** einlesen. Anschließend die Zuordnung im Flugmodus mit mehreren bekannten Ausweisen prüfen und temporäre Exportkopien gemäß Aufbewahrungsregeln entfernen. Die 86 fehlenden Servernummern nicht schätzen; sie bedürfen eines getrennten Abgleichs mit der autorisierten lokalen Quelle.
+
+Die Web-Anwesenheitskontrolle bietet ohne offene Liste einen reinen Kameratest; dabei wird keine Anwesenheit erfasst. Eine tatsächliche Erfassung erfordert weiterhin eine offene Liste und bei permanenten Ausweisen eine bestätigte persönliche Sichtprüfung. Die Geräteabnahme bleibt erforderlich.
