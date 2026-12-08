@@ -11,7 +11,7 @@ kein Rust-Port. Der neue Code liegt ausschließlich unter `rust-migration/`.
 | Navigation, Responsive, Barrierefreiheit, einmaliges Onboarding | apps/web: Rust SSR ohne handgeschriebene JS-Geschäftslogik, 375px/1280px und Tastatur-Sprunglink im Chromium | P1 Onboarding, WCAG-Vollprüfung, alle Originalansichten, clientseitiges WASM fehlen. |
 | Bürgerkonto / SAS-Nr. / digitaler Ausweis | apps/local: eigenes Wallet, synthetische SAS-Nr. und eigene Testkennung; HTTP- und Chromium-Abnahme | P0 Reale UUID/RLS und gedruckter QR am Gerät nicht abgenommen; kein Ausweis-Kamera-Port. Eigene 5-stellige SAS-Nr. inklusive führender Null oder NULL für Konten ohne Nr. im HTTP-Mock nachgewiesen. |
 | QR-Zahlung / Wallet / Rückbuchung | crates/bank, apps/local, apps/web: Kasse stellt QR aus, Bürger sieht serverseitig bestimmten Betrag und Empfänger, bestätigt, Guthaben ändert sich, Admin bucht zurück; echte SVG-QR-Dekodierung im Browsertest; Einzelbuchung, Parallelität, fehlendes Guthaben, Ablauf und Rückbuchung in Banktests | P0 atomare produktive PostgreSQL-RPCs, echte Idempotenzverträge, RLS, Alt-Zahlungslink, Kamera, persistenter Audit und Restart fehlen. Raw-Test-QR ist nicht der Produktivlink. |
-| Bargeld, Gast, Audit, Steuern, Inventar, Auszahlung | crates/bank: getrenntes Kassenbuch mit Rollenprüfung, Gast-Wallet auf Domänenebene; Audit-Beispiel | P0 keine Bargeld-/Gast-Webanbindung; kein ViSA-, Steuer-, Inventar-, Auszahlungs- oder produktiver Audit-Port. |
+| Bargeld, Gast, Audit, Steuern, Inventar, Auszahlung | crates/bank und lokale Webroute: Kasse erfasst Test-Barbeleg, Admin sieht ihn, Bürger/Operator haben keinen Zugriff. Nochmaliges Absenden bucht nicht doppelt; beim bereits verwendeten Formular mit verändertem Betrag Konflikt. Kein digitaler Guthabeneffekt. Gast-Wallet auf Domänenebene. | P0 Gast-Webanbindung, persistentes Bargeldbuch und produktive Buchungsrechte fehlen. Kein ViSA-, Steuer-, Inventar-, Auszahlungs- oder produktiver Audit-Port. |
 | Text-Fehlermeldung und Admin | apps/local, apps/web: Eingabe, Zuordnung zur angemeldeten Sitzung, Admin-Leseliste und Escaping, nachgewiesen per HTTP und Chromium | P1 DB-Persistenz, Zustandswechsel, Aufbewahrung, Bilder und Support-Kommunikation fehlen. Keine Dateien oder Nachrichten versandt. |
 | Rollen und Verwaltungen | Native Testrollen Bürger, Kasse, Operator und Admin in HTTP und Chromium; Bankkern mit mehreren Rollen und scoping-Tests | P0 keine vollständige Rollen-/Rechteparität, Polizei/Parlament/Gast nicht im Portal integriert, Rechte nicht an Supabase angebunden. |
 | Lesende Legacy-Verträge | crates/legacy-read: eigenes Auth-Subjekt, eigener Profildatensatz (ID/Systemrolle), scalar my_sas_number, getrennte my_school_roles per Loopback-Fixture; 10 HTTP-Vertragstests mit echten lokalen TCP-Verbindungen | P0 Kein Portal-Wiring, echter Login, produktiver HTTP-Client oder RLS-Nachweis. Noch keine Zahlungs-/Abstimmungs-Schreibverträge. |
@@ -23,8 +23,8 @@ kein Rust-Port. Der neue Code liegt ausschließlich unter `rust-migration/`.
 | Abhängigkeiten und Rollback | Cargo.lock, native Loopback-Startanleitung, kein automatisches Deployment, dokumentierter Rückweg | P0 Freigabe- und Rückkehrtest im genehmigten Staging; verbindliche Free-Tier-Kapazität bei späterer Veröffentlichung prüfen. |
 
 ## Gemessene und tatsächlich ausgeführte Prüfungen
-- `cargo test --locked --workspace`: 70 Rust-Tests (13 Bank, 11 Offline,
-  10 Web, 6 HTTP, 10 Abstimmung, 10 Anwesenheit, 10 Loopback-Vertragstests). Die 17 Legacy-Quelltests davon getrennt.
+- `cargo test --locked --workspace`: 71 Rust-Tests (13 Bank, 11 Offline,
+  10 Web, 7 HTTP, 10 Abstimmung, 10 Anwesenheit, 10 Loopback-Vertragstests). Die 17 Legacy-Quelltests davon getrennt.
 - Chromium-E2E: drei getrennte Browserprofile für Kasse, Bürger und Admin,
   1280 px und 375 px. QR per ZXing aus dem Bild dekodiert und mit UUID
   abgeglichen. Guthaben 10,00 → 7,75 → 10,00 nach Rückbuchung; Textmeldung,
@@ -32,7 +32,7 @@ kein Rust-Port. Der neue Code liegt ausschließlich unter `rust-migration/`.
   getrenntem Operator: SAS-ATTEND-Testcode aus Bild dekodiert, eine Teilnahme
   erfasst; Abstimmung ohne Zwischensummen, nach Schließung 1:0. Erste Ausführung fand
   bei normalem Form-POST einen Referrer/Origin-Fehler, der vor dem erfolgreichen
-  Wiederholungslauf korrigiert wurde. Keine physische Kamera verwendet.
+  Wiederholungslauf korrigiert wurde. Zusätzlich Test-Barbeleg im Browser erfasst, als Admin sichtbar, Bürgerzugriff abgewiesen, digitales Guthaben unverändert. Keine physische Kamera verwendet.
 - Isolierter Loopback-Lasttest: 991 unterschiedliche synthetische Bürger,
   3.000 HTTP-Anfragen, 32 parallele Clients, 0 Fehler, 1,277 s, p95 30,77 ms
   (Linux-Release-Build auf diesem Rechner, keine Worker-/Postgres-Kapazitätsaussage).

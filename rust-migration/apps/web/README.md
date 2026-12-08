@@ -60,3 +60,6 @@ workflows.
   `@sparticuz/chromium@131.0.1` binary with `zxing-cpp==2.3.0`.
 - Physical cameras, browsers other than Chromium and production/printed QR
   formats are not attested by these tests.
+
+Der Browserlauf mit `--civic --cash-book` prüft zusätzlich Anwesenheit,
+Abstimmung und das separate Bargeldbuch.

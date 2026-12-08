@@ -77,6 +77,7 @@ pub fn app() -> Router {
         .route("/profile", get(profile))
         .route("/pay", get(pay_view).post(pay))
         .route("/cash", get(cash_view).post(cash))
+        .route("/cash-sales", get(cash_sales_view).post(record_cash_sale))
         .route("/refund", post(refund))
         .route("/report", get(report_view).post(report))
         .route("/admin", get(admin))
@@ -419,6 +420,81 @@ async fn cash(State(app): State<App>, headers: HeaderMap, Form(input): Form<Inpu
         ),
     }
 }
+async fn cash_sales_view(State(app): State<App>, headers: HeaderMap) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, None) else {
+        return denied();
+    };
+    if !matches!(a.role, Role::Cashier | Role::Admin) {
+        return denied();
+    }
+    cash_sales_page(&app, &s, a, None)
+}
+
+fn cash_sales_page(app: &App, s: &Session, a: Actor, receipt: Option<u64>) -> Response {
+    let Ok(sales) = app.bank.cash_sales(a) else {
+        return denied();
+    };
+    let sales: Vec<_> = sales
+        .into_iter()
+        .rev()
+        .take(100)
+        .map(|sale| (sale.id, sale.amount))
+        .collect();
+    page(web::cash_sales(&s.csrf, &fresh(), &sales, receipt))
+}
+
+async fn record_cash_sale(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(input): Form<Input>,
+) -> Response {
+    let Some((_, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
+        return denied();
+    };
+    if !matches!(a.role, Role::Cashier | Role::Admin) {
+        return denied();
+    }
+    let Some(amount) = input
+        .amount
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 6 && value.bytes().all(|b| b.is_ascii_digit())
+        })
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|amount| (1..=100_000).contains(amount))
+    else {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "Gib einen ganzen Betrag von 1 bis 100.000 Cent ein.",
+        );
+    };
+    let Some(key) = input
+        .nonce
+        .as_deref()
+        .filter(|value| value.len() == 36)
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .filter(|id| id.get_version_num() == 4)
+    else {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "Buchungsschlüssel fehlt oder ist ungültig.",
+        );
+    };
+    match app
+        .bank
+        .record_cash_sale(a, amount, &format!("cash-sale:{key}"))
+    {
+        Ok(receipt) => cash_sales_page(&app, &s, a, Some(receipt.id)),
+        Err(roth_bank::Error::IdempotencyConflict) => fail(
+            StatusCode::CONFLICT,
+            "Dieses Formular wurde bereits für einen anderen Betrag verwendet.",
+        ),
+        Err(_) => fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Test-Barverkauf nicht gespeichert.",
+        ),
+    }
+}
+
 async fn refund(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
     let Some((_, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
         return denied();

@@ -119,7 +119,25 @@ def civic_browser(admin, operator, payer, base):
     print("Passing attendance and voting: Operator opens attendance and records one, mobile citizen issues pass and votes, Admin closes the poll, closed poll totals 1/0.")
 
 
-def run(base, chromium, civic=False):
+def cash_book_browser(cashier, admin, payer, base):
+    cashier.goto(base)
+    cashier.get_by_role("link", name="Zur Kasse").click()
+    cashier.get_by_role("link", name="Zum separaten Bargeldbuch").click()
+    expect(cashier.get_by_role("heading", name="Bargeldbuch")).to_be_visible()
+    cashier.get_by_label("Barbetrag in Cent").fill("175")
+    cashier.get_by_role("button", name="Test-Barverkauf erfassen").click()
+    expect(cashier.get_by_role("status")).to_have_text("Test-Barverkauf erfasst. Beleg 1.")
+    expect(cashier.get_by_text("Beleg 1: 1,75 · bar", exact=True)).to_have_count(1)
+    assert_layout(cashier)
+    admin.goto(base + "/cash-sales")
+    expect(admin.get_by_text("Beleg 1: 1,75 · bar", exact=True)).to_be_visible()
+    assert payer.goto(base + "/cash-sales").status == 403
+    payer.goto(base)
+    expect(payer.get_by_text("10,00", exact=True)).to_be_visible()
+    print("Passing separate cash ledger: cashier creates, admin sees, citizen denied; digital balance unchanged.")
+
+
+def run(base, chromium, civic=False, cash_book=False):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=chromium,
@@ -200,6 +218,9 @@ def run(base, chromium, civic=False):
                 finally:
                     operator_context.close()
 
+            if cash_book:
+                cash_book_browser(cashier, admin, payer, base)
+
             payer.get_by_role("link", name="Profil").click()
             payer.get_by_role("button", name="Abmelden").click()
             expect(payer.get_by_role("heading", name="Anmeldung")).to_be_visible()
@@ -219,6 +240,7 @@ def main():
     parser.add_argument("base", help="loopback preview origin such as http://127.0.0.1:8080")
     parser.add_argument("--chromium", default=shutil.which("chromium"))
     parser.add_argument("--civic", action="store_true", help="also exercise attendance and voting")
+    parser.add_argument("--cash-book", action="store_true", help="also exercise the separate cash ledger")
     args = parser.parse_args()
     base = args.base.rstrip("/")
     url = urlsplit(base)
@@ -233,7 +255,7 @@ def main():
         or url.password
     ):
         parser.error("this test only accepts an explicit HTTP 127.0.0.1 origin with port")
-    run(base, args.chromium, args.civic)
+    run(base, args.chromium, args.civic, args.cash_book)
 
 
 if __name__ == "__main__":

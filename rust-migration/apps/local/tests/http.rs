@@ -259,3 +259,63 @@ async fn local_poll_releases_only_aggregate_when_closed() {
     assert!(page.contains("Team A</dt><dd>1</dd>"));
     assert!(page.contains("Team B</dt><dd>0</dd>"));
 }
+
+#[tokio::test]
+async fn cash_sales_are_role_scoped_csrf_protected_and_separate_from_wallet() {
+    let app = roth_local::app();
+    let (member, member_csrf) = session(&app, "test-0001").await;
+    let (operator, _) = session(&app, "test-operator").await;
+    let (cash, csrf) = session(&app, "test-kasse").await;
+    let (admin, _) = session(&app, "test-admin").await;
+    for cookie in [&member, &operator] {
+        assert_eq!(call(&app, "GET", "/cash-sales", cookie, "").await.0, 403);
+    }
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            "/cash-sales",
+            &member,
+            &format!("csrf={member_csrf}")
+        )
+        .await
+        .0,
+        403
+    );
+    let (status, _, page) = call(&app, "GET", "/cash-sales", &cash, "").await;
+    assert_eq!(status, 200);
+    let nonce = field(&page, "nonce");
+    let send = |csrf: &str, cents: &str| format!("csrf={csrf}&nonce={nonce}&amount={cents}");
+    assert_eq!(
+        call(&app, "POST", "/cash-sales", &cash, &send("wrong", "175"))
+            .await
+            .0,
+        403
+    );
+    for invalid in ["0", "%2B175", "1.75", "100001"] {
+        assert_eq!(
+            call(&app, "POST", "/cash-sales", &cash, &send(&csrf, invalid))
+                .await
+                .0,
+            400
+        );
+    }
+    let (_, _, before) = call(&app, "GET", "/", &cash, "").await;
+    for _ in 0..2 {
+        let (status, _, page) = call(&app, "POST", "/cash-sales", &cash, &send(&csrf, "175")).await;
+        assert_eq!(status, 200);
+        assert!(page.contains("Test-Barverkauf erfasst. Beleg 1."));
+        assert_eq!(page.matches("Beleg 1: 1,75 · bar").count(), 1);
+    }
+    assert_eq!(
+        call(&app, "POST", "/cash-sales", &cash, &send(&csrf, "176"))
+            .await
+            .0,
+        409
+    );
+    let (_, _, after) = call(&app, "GET", "/", &cash, "").await;
+    assert_eq!(before, after);
+    let (status, _, audit) = call(&app, "GET", "/cash-sales", &admin, "").await;
+    assert_eq!(status, 200);
+    assert_eq!(audit.matches("Beleg 1: 1,75 · bar").count(), 1);
+}

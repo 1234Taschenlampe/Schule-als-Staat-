@@ -341,7 +341,39 @@ pub fn create_payment(csrf: &str, error: Option<&str>) -> String {
     page(
         "Zahlungscode erstellen",
         "/pay",
-        &format!("{}{form}", message(error, true)),
+        &format!(
+            r#"{}{form}<p><a href="/cash-sales">Zum separaten Bargeldbuch</a></p>"#,
+            message(error, true)
+        ),
+        true,
+    )
+}
+
+pub fn cash_sales(csrf: &str, nonce: &str, sales: &[(u64, i64)], receipt: Option<u64>) -> String {
+    let nonce = hidden("nonce", nonce);
+    let inputs = format!(
+        r#"{nonce}<label for="cash-amount">Barbetrag in Cent</label>
+<input id="cash-amount" name="amount" type="number" inputmode="numeric" min="1" max="100000" required>
+<button type="submit">Test-Barverkauf erfassen</button>"#
+    );
+    let entry = form("/cash-sales", csrf, &inputs);
+    let mut list = String::new();
+    for (id, value) in sales {
+        write!(list, "<li>Beleg {id}: {} · bar</li>", amount(*value)).expect("String writing");
+    }
+    let list = if list.is_empty() {
+        "<p>Noch keine Test-Barverkäufe.</p>".to_owned()
+    } else {
+        format!("<ul>{list}</ul>")
+    };
+    let notice = receipt.map(|id| format!("Test-Barverkauf erfasst. Beleg {id}."));
+    page(
+        "Bargeldbuch",
+        "/pay",
+        &format!(
+            r#"<p>Nur lokale Testbuchungen. Digitales Guthaben ändert sich nicht.</p>{}{entry}<h2>Letzte Barverkäufe</h2>{list}<p><a href="/cash">Zu den digitalen Zahlungscodes</a></p>"#,
+            message(notice.as_deref(), false)
+        ),
         true,
     )
 }

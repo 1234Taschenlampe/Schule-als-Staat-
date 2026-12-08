@@ -25,6 +25,10 @@ veröffentlicht nichts und ein Neustart verwirft alle Vorschauänderungen.
    seinen zwei Minuten gültigen Testcode, der Operator erfasst ihn per
    manueller Eingabe. Unter **Abstimmungen** öffnet und schließt der Admin eine
    Testwahl mit zwei Optionen. Ergebnisse sind erst nach Schließung sichtbar.
+7. **Zur Kasse → Zum separaten Bargeldbuch**: Einen Test-Barverkauf erfassen
+   (z. B. 175 Cent). Das digitale Guthaben bleibt gleich. Die Kasse sieht eigene
+   Belege, Admin alle; eine Wiederholung desselben Formulars bucht nicht doppelt.
+   Wie alle Vorschau-Buchungen gehen diese Belege beim Neustart verloren.
 
 ## Abnahme reproduzieren
 ```sh
