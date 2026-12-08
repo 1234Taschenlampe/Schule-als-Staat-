@@ -401,7 +401,7 @@ pub fn administrative(csrf: &str, reports: &[ReportRow<'_>], status: Option<&str
         "Verwaltung",
         "",
         &format!(
-            r#"{}<p><a href="/admin/accounts">Testkonten ansehen</a></p><p><a href="/admin/transactions">Digitale Testbelege</a></p><p><a href="/admin/guest-visa">Gast-ViSA-Testanträge</a></p><h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
+            r#"{}<p><a href="/admin/accounts">Testkonten ansehen</a></p><p><a href="/admin/transactions">Digitale Testbelege</a></p><p><a href="/admin/guest-visa">Gast-ViSA-Testanträge</a></p><p><a href="/shop-stock">Test-Lagerbestand</a></p><h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
             message(status, false)
         ),
         true,
@@ -440,7 +440,7 @@ pub fn create_payment(csrf: &str, error: Option<&str>) -> String {
         "Zahlungscode erstellen",
         "/pay",
         &format!(
-            r#"{}{form}<p><a href="/cash-sales">Zum separaten Bargeldbuch</a></p>"#,
+            r#"{}{form}<p><a href="/cash-sales">Zum separaten Bargeldbuch</a></p><p><a href="/shop-stock">Zum Test-Lagerbestand</a></p>"#,
             message(error, true)
         ),
         true,

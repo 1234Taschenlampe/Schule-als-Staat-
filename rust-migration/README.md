@@ -57,6 +57,9 @@ Speichermodus beschrieben.
 13. Unter **Ausweis** können Bürger ein Test-Design und eine eigene Farbe
     wählen. Kennungen bleiben unverändert, Änderungen bleiben nur lokal
     bis zum Prozessende.
+14. **Kasse → Zum Test-Lagerbestand** verwaltet ganze Stückzahlen im
+    zugeordneten Beispielgeschäft. Admin sieht beide Testgeschäfte und
+    die Korrekturen. Bestandskorrekturen berühren weder Verkauf noch Guthaben.
 
 ### Optional: vorgegebene soziale Testeinträge behalten
 Setze `ROTH_SOCIAL_SNAPSHOT_DIR` vor dem Start auf einen absoluten Pfad zu
@@ -81,6 +84,9 @@ Der Browser-Test und dessen optionale Abhängigkeiten stehen unter
 [`apps/web/README.md`](apps/web/README.md). Der Lasttest erfordert Python 3 und
 den laufenden lokalen Server: `python3 scripts/load_loopback.py --port 8080`.
 Für einen echten Neustarttest: `python3 scripts/check_social_restart.py /pfad/zu/roth-local`.
+Für einen automatisierten Barrierefreiheits-Stichprobentest:
+`python3 apps/web/tests/accessibility_browser.py http://127.0.0.1:8080 --chromium /pfad/zu/chromium --axe /pfad/zu/axe.min.js`
+mit einer lokal geladenen, überprüften axe-core-Datei (getestet: 4.10.3).
 Er akzeptiert keine Remote-URL und erwartet eine spezifische Vorschau-Kennung.
 
 Der Worker verwendet `workers-rs` und bietet aktuell ausschließlich

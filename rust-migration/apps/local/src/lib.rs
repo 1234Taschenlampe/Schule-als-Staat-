@@ -22,6 +22,7 @@ mod civic;
 mod directory;
 mod guest;
 mod hours;
+mod inventory;
 mod onboarding;
 mod preferences;
 mod rooms;
@@ -64,6 +65,7 @@ struct App {
     hours: Arc<Mutex<hours::Hours>>,
     rooms: Arc<Mutex<rooms::Rooms>>,
     guests: Arc<Mutex<guest::Guests>>,
+    inventory: Arc<Mutex<inventory::Inventory>>,
     catalog: Arc<Mutex<directory::Catalog>>,
     social: Arc<Mutex<social::Social>>,
 }
@@ -138,6 +140,7 @@ fn app_with_social(social: social::Social) -> Router {
         .merge(admin::routes())
         .merge(transactions::routes())
         .merge(guest::routes())
+        .merge(inventory::routes())
         .merge(onboarding::routes())
         .route("/rooms", get(rooms::view).post(rooms::action))
         .layer(DefaultBodyLimit::max(8_192))
@@ -149,6 +152,7 @@ fn app_with_social(social: social::Social) -> Router {
             civics: Arc::new(civic::voting_seed()),
             hours: Arc::new(Mutex::new(hours::Hours::seeded())),
             guests: Arc::new(Mutex::new(guest::Guests::default())),
+            inventory: Arc::new(Mutex::new(inventory::Inventory::default())),
             rooms: Arc::new(Mutex::new(rooms::Rooms::default())),
             catalog: Arc::new(Mutex::new(directory::Catalog::seeded())),
             social: Arc::new(Mutex::new(social)),
