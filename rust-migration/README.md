@@ -42,6 +42,12 @@ Speichermodus beschrieben.
    Stunden vorstellen und als Operator denselben Code zum Beenden eingeben.
    Der Bürger sieht fünf getrennte Tageswerte. Die Testuhr ändert weder
    Anwesenheit noch Wallet; echter Ausweis oder echte Kamera sind nicht angebunden.
+10. **Bereiche → Raumreservierungen**: Test-Raum und Zeit auswählen,
+    als Admin genehmigen oder ablehnen. Überlappende Genehmigungen im gleichen
+    Raum werden abgewiesen. Anfragen bleiben bis zur Genehmigung privat.
+11. Im **Profil** lässt sich der rollenabhängige **Rundgang** freiwillig öffnen.
+    Der Abschluss bleibt beim Ab- und Wiederanmelden im laufenden Prozess
+    erhalten, ein Besuch startet den Rundgang nicht automatisch.
 
 ### Optional: vorgegebene soziale Testeinträge behalten
 Setze `ROTH_SOCIAL_SNAPSHOT_DIR` vor dem Start auf einen absoluten Pfad zu

@@ -157,7 +157,7 @@ impl Filters {
     }
 }
 
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     let mut out = String::new();
     for c in value.chars() {
         match c {
@@ -235,6 +235,7 @@ pub(super) async fn areas(
             "Organisation",
             &[
                 ("Raumplan", "/map", "Klassenräume nach Stockwerk"),
+                ("Raumreservierungen", "/rooms", "Räume zeitlich reservieren"),
                 ("Geschäfte", "/shops", "Verkaufsstände mit Beispieldaten"),
             ],
         ),
@@ -339,7 +340,7 @@ pub(super) async fn map(
     };
     write!(
         body,
-        r#"<p role="status">{count} {unit} gefunden.</p><p>Die Raumbezeichnungen stammen aus dem dokumentierten Schulplan. Es gibt hier keine Reservierungen.</p>"#
+        r#"<p role="status">{count} {unit} gefunden.</p><p>Die Raumbezeichnungen stammen aus dem dokumentierten Schulplan. Reservierungen sind in der Vorschau nur mit Testdaten möglich.</p>"#
     )
     .unwrap();
     if floor != 0 && rooms.iter().any(|r| r.point.is_some()) {
@@ -363,11 +364,16 @@ pub(super) async fn map(
         }
         body.push_str("</dl></section>");
     }
+    body.push_str(r#"<p><a href="/rooms">Zu den Raumreservierungen</a></p>"#);
     page(render("Raumplan", &body))
 }
 
 mod catalog;
-use catalog::parse_utc;
+pub(super) use catalog::{german_date, parse_utc};
+
+pub(super) fn classroom_options() -> impl Iterator<Item = (&'static str, &'static str)> {
+    ROOMS.iter().map(|room| (room.code, room.label))
+}
 pub(super) use catalog::{event_action, events, shop_action, shops};
 
 // Public reference: 20261023_rng_official_classrooms_47.sql. D102 has no pin.

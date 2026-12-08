@@ -309,7 +309,7 @@ pub fn profile(csrf: &str, role: &str) -> String {
         "Profil",
         "/profile",
         &format!(
-            r#"{summary}<p><a href="/report">Fehler melden</a></p><p class="help">Wenn du dein Passwort vergessen hast, melde dich beim SAS IT-Support.</p>{form}"#
+            r#"{summary}<p><a href="/report">Fehler melden</a></p><p><a href="/guide">Rundgang</a></p><p class="help">Wenn du dein Passwort vergessen hast, melde dich beim SAS IT-Support.</p>{form}"#
         ),
         true,
     )

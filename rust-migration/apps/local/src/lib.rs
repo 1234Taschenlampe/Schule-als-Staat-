@@ -21,6 +21,8 @@ mod admin;
 mod civic;
 mod directory;
 mod hours;
+mod onboarding;
+mod rooms;
 mod social;
 
 const TTL: u64 = 3600;
@@ -47,6 +49,7 @@ struct Memory {
     sessions: HashMap<String, Session>,
     reports: Vec<Report>,
     failed_logins: Vec<u64>,
+    onboarding_steps: HashMap<u64, usize>,
 }
 #[derive(Clone)]
 struct App {
@@ -55,6 +58,7 @@ struct App {
     attendance: Arc<roth_attendance::Attendance>,
     civics: Arc<roth_civics::Civics>,
     hours: Arc<Mutex<hours::Hours>>,
+    rooms: Arc<Mutex<rooms::Rooms>>,
     catalog: Arc<Mutex<directory::Catalog>>,
     social: Arc<Mutex<social::Social>>,
 }
@@ -126,6 +130,8 @@ fn app_with_social(social: social::Social) -> Router {
         .route("/hours", get(hours::view).post(hours::action))
         .merge(social::routes())
         .merge(admin::routes())
+        .merge(onboarding::routes())
+        .route("/rooms", get(rooms::view).post(rooms::action))
         .layer(DefaultBodyLimit::max(8_192))
         .layer(axum::middleware::from_fn(local_headers))
         .with_state(App {
@@ -134,6 +140,7 @@ fn app_with_social(social: social::Social) -> Router {
             attendance: Arc::new(civic::attendance_seed()),
             civics: Arc::new(civic::voting_seed()),
             hours: Arc::new(Mutex::new(hours::Hours::seeded())),
+            rooms: Arc::new(Mutex::new(rooms::Rooms::default())),
             catalog: Arc::new(Mutex::new(directory::Catalog::seeded())),
             social: Arc::new(Mutex::new(social)),
         })

@@ -41,7 +41,7 @@ fn days(year: u64, month: usize, day: u64) -> u64 {
 }
 
 // Local school time in Germany. Ambiguous/invalid clock-change minutes are rejected.
-pub(super) fn parse_utc(input: &str) -> Option<u64> {
+pub(crate) fn parse_utc(input: &str) -> Option<u64> {
     let bytes = input.as_bytes();
     if bytes.len() != 16
         || bytes[4] != b'-'
@@ -96,7 +96,7 @@ pub(super) fn parse_utc(input: &str) -> Option<u64> {
     )
 }
 
-fn german_date(input: &str) -> String {
+pub(crate) fn german_date(input: &str) -> String {
     format!(
         "{}.{}.{} · {} Uhr",
         &input[8..10],
