@@ -1,0 +1,9 @@
+[package]
+name = "roth-edge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[lib]
+crate-type = ["cdylib", "rlib"]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = "=0.9.0"
