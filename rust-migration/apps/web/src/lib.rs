@@ -5,7 +5,10 @@
 use std::fmt::Write as _;
 
 mod civic;
-pub use civic::{attendance, voting, AttendanceView, PollView, VoteOption, VotingView};
+pub use civic::{
+    attendance, attendance_roster, voting, AttendanceList, AttendanceView, PollView, VoteOption,
+    VotingView,
+};
 
 pub const CSS: &str = include_str!("app.css");
 pub const EMBLEM: &[u8] = include_bytes!("wappen.webp");
@@ -309,7 +312,7 @@ pub fn profile(csrf: &str, role: &str) -> String {
         "Profil",
         "/profile",
         &format!(
-            r#"{summary}<p><a href="/report">Fehler melden</a></p><p><a href="/guide">Rundgang</a></p><p class="help">Wenn du dein Passwort vergessen hast, melde dich beim SAS IT-Support.</p>{form}"#
+            r#"{summary}<p><a href="/report">Fehler melden</a></p><p><a href="/guide">Rundgang</a></p><p><a href="/transactions">Eigene Kontobewegungen</a></p><p class="help">Wenn du dein Passwort vergessen hast, melde dich beim SAS IT-Support.</p>{form}"#
         ),
         true,
     )
@@ -398,7 +401,7 @@ pub fn administrative(csrf: &str, reports: &[ReportRow<'_>], status: Option<&str
         "Verwaltung",
         "",
         &format!(
-            r#"{}<p><a href="/admin/accounts">Testkonten ansehen</a></p><h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
+            r#"{}<p><a href="/admin/accounts">Testkonten ansehen</a></p><p><a href="/admin/transactions">Digitale Testbelege</a></p><p><a href="/admin/guest-visa">Gast-ViSA-Testanträge</a></p><h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
             message(status, false)
         ),
         true,

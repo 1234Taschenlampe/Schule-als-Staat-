@@ -2,6 +2,13 @@ use std::fmt::Write as _;
 
 use super::{details, encoded_qr, escaped, form, hidden, message, page};
 
+pub struct AttendanceList<'a> {
+    pub id: String,
+    pub title: &'a str,
+    pub open: bool,
+    pub scans: usize,
+}
+
 #[derive(Default)]
 pub struct AttendanceView<'a> {
     pub csrf: &'a str,
@@ -11,6 +18,8 @@ pub struct AttendanceView<'a> {
     pub can_scan: bool,
     pub pass: Option<&'a str>,
     pub count: Option<usize>,
+    pub lists: &'a [AttendanceList<'a>],
+    pub history: &'a [String],
     pub status: Option<&'a str>,
     pub error: Option<&'a str>,
 }
@@ -28,7 +37,8 @@ pub fn attendance(view: AttendanceView<'_>) -> String {
         body.push_str("<h2>Anwesenheitsliste öffnen</h2>");
         let fields = format!(
             r#"{}<label for="attendance-title">Titel der Anwesenheitsliste</label>
-<input id="attendance-title" name="title" maxlength="120" type="text" required>
+<input id="attendance-title" name="title" minlength="3" maxlength="100" type="text" required>
+<label for="attendance-minutes">Wie lange bleibt die Liste offen?</label><select id="attendance-minutes" name="minutes"><option value="30">30 Minuten</option><option value="60" selected>60 Minuten</option><option value="120">120 Minuten</option><option value="240">4 Stunden</option></select>
 <button type="submit">Liste öffnen</button>"#,
             hidden("action", "open")
         );
@@ -64,12 +74,71 @@ pub fn attendance(view: AttendanceView<'_>) -> String {
         );
         body.push_str(&form("/attendance", view.csrf, &fields));
     }
+    if view.can_open {
+        body.push_str("<h2>Meine verfügbaren Listen</h2>");
+        if view.lists.is_empty() {
+            body.push_str("<p>Noch keine Anwesenheitslisten vorhanden.</p>");
+        }
+        for item in view.lists {
+            let id = escaped(&item.id);
+            let name = escaped(item.title);
+            let state = if item.open { "Offen" } else { "Geschlossen" };
+            write!(body, r#"<article class="poll"><h3>{name}</h3><p>{state} · {} Teilnahmen</p><p><a href="/attendance/{id}">Einträge ansehen</a></p>"#, item.scans).unwrap();
+            if item.open {
+                write!(
+                    body,
+                    r#"<p><a href="/attendance?list={id}">Als aktive Liste auswählen</a></p>"#
+                )
+                .unwrap();
+                let fields = format!(
+                    r#"{}{}<button type="submit" class="secondary">Liste schließen</button>"#,
+                    hidden("action", "close"),
+                    hidden("session", &item.id)
+                );
+                body.push_str(&form("/attendance", view.csrf, &fields));
+            }
+            body.push_str("</article>");
+        }
+    }
+    if view.can_issue_pass {
+        body.push_str("<h2>Meine Teilnahmen</h2>");
+        if view.history.is_empty() {
+            body.push_str("<p>Noch keine Testteilnahmen erfasst.</p>");
+        } else {
+            body.push_str("<ul>");
+            for title in view.history {
+                write!(body, "<li>{}</li>", escaped(title)).unwrap();
+            }
+            body.push_str("</ul>");
+        }
+    }
     if !view.can_open && !view.can_issue_pass && !view.can_scan {
         body.push_str(
             "<p>Mit dieser Rolle steht hier keine Anwesenheitsfunktion zur Verfügung.</p>",
         );
     }
     page("Anwesenheit", "/attendance", &body, true)
+}
+
+pub fn attendance_roster(records: &[Option<String>]) -> String {
+    let mut body = String::from(
+        r#"<p><a href="/attendance">Zurück zur Anwesenheit</a></p><h2>Erfasste SAS-Nummern</h2>"#,
+    );
+    if records.is_empty() {
+        body.push_str("<p>Keine Teilnahmen erfasst.</p>");
+    } else {
+        body.push_str("<ul>");
+        for sas in records {
+            write!(
+                body,
+                "<li>{}</li>",
+                escaped(sas.as_deref().unwrap_or("Keine SAS-Nummer"))
+            )
+            .unwrap();
+        }
+        body.push_str("</ul>");
+    }
+    page("Teilnehmerliste", "/attendance", &body, true)
 }
 
 pub struct VoteOption<'a> {

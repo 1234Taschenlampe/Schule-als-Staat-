@@ -81,6 +81,13 @@ pub struct AuditEntry {
     pub receipt: Receipt,
 }
 
+/// A payment or separate reversal projected for a participating wallet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryEntry {
+    pub receipt: Receipt,
+    pub original_refunded: bool,
+}
+
 /// A separately recorded physical sale. It does not debit or credit digital wallets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CashSale {
@@ -510,6 +517,39 @@ impl Bank {
             .copied()
             .filter(|sale| actor.role == Role::Admin || actor.account == sale.cashier)
             .collect())
+    }
+
+    /// Newest 60 digital transactions, always scoped to the authenticated
+    /// wallet, including when called by an administrator. Cash stays separate.
+    pub fn transaction_history(&self, actor: Actor) -> Result<Vec<HistoryEntry>, Error> {
+        let state = self.state()?;
+        state.authorize(actor)?;
+        Ok(state
+            .audit
+            .iter()
+            .rev()
+            .map(|entry| entry.receipt)
+            .filter(|receipt| receipt.payer == actor.account || receipt.recipient == actor.account)
+            .take(60)
+            .map(|receipt| HistoryEntry {
+                original_refunded: state
+                    .settled
+                    .get(&receipt.id)
+                    .is_some_and(|payment| payment.refunded),
+                receipt,
+            })
+            .collect())
+    }
+
+    /// The latest 60 entries in the administrative digital audit, avoiding a
+    /// full ledger clone for the preview web page.
+    pub fn recent_audit(&self, actor: Actor) -> Result<Vec<AuditEntry>, Error> {
+        let state = self.state()?;
+        state.authorize(actor)?;
+        if actor.role != Role::Admin {
+            return Err(Error::Forbidden);
+        }
+        Ok(state.audit.iter().rev().take(60).copied().collect())
     }
 
     /// Isolated append-only receipts. Only an authenticated administrator may view the list.

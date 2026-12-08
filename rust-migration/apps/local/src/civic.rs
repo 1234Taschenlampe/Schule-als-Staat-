@@ -1,4 +1,5 @@
 use super::*;
+use axum::extract::{Path, Query};
 use roth_attendance::{Attendance, AttendanceError, Member, Role as AttendanceRole, ScanOutcome};
 
 fn directory_id(account: u64) -> Uuid {
@@ -30,52 +31,149 @@ pub(super) struct CivicInput {
     option: Option<u64>,
     option_one: Option<String>,
     option_two: Option<String>,
+    minutes: Option<u16>,
+}
+
+#[derive(Default)]
+struct AttendanceFeedback<'a> {
+    selected: Option<Uuid>,
+    status: Option<&'a str>,
+    error: Option<&'a str>,
+    pass: Option<&'a str>,
 }
 
 fn attendance_page(
     app: &App,
     session: &Session,
     actor: Actor,
-    status: Option<&str>,
-    error: Option<&str>,
-    pass: Option<&str>,
+    feedback: AttendanceFeedback<'_>,
 ) -> Response {
     let manager = matches!(actor.role, Role::Admin | Role::Operator);
-    let list = manager
-        .then(|| {
-            app.attendance
-                .list_sessions(directory_id(actor.account), now())
-                .ok()
+    let list = if manager {
+        match app
+            .attendance
+            .list_sessions(directory_id(actor.account), now())
+        {
+            Ok(list) => list,
+            Err(_) => {
+                return fail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Anwesenheit derzeit nicht verfügbar.",
+                );
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let active = feedback
+        .selected
+        .and_then(|id| list.iter().find(|entry| entry.id == id && entry.is_open))
+        .or_else(|| list.iter().find(|entry| entry.is_open));
+    let selected = active.map(|entry| entry.id.to_string());
+    let lists = list
+        .iter()
+        .map(|entry| web::AttendanceList {
+            id: entry.id.to_string(),
+            title: &entry.title,
+            open: entry.is_open,
+            scans: entry.scans,
         })
-        .flatten()
-        .and_then(|sessions| sessions.into_iter().find(|s| s.is_open));
-    let selected = list.as_ref().map(|s| s.id.to_string());
+        .collect::<Vec<_>>();
+    let history = if actor.role == Role::Citizen {
+        match app.attendance.my_history(directory_id(actor.account)) {
+            Ok(items) => items.into_iter().map(|item| item.title).collect(),
+            Err(_) => {
+                return fail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Anwesenheit derzeit nicht verfügbar.",
+                );
+            }
+        }
+    } else {
+        Vec::new()
+    };
     let html = web::attendance(web::AttendanceView {
         csrf: &session.csrf,
         session: selected.as_deref(),
         can_open: manager,
         can_issue_pass: actor.role == Role::Citizen,
         can_scan: manager,
-        pass,
-        count: list.as_ref().map(|s| s.scans),
-        status,
-        error,
+        pass: feedback.pass,
+        count: active.map(|s| s.scans),
+        status: feedback.status,
+        error: feedback.error,
+        lists: &lists,
+        history: &history,
     });
-    if error.is_some() {
+    if feedback.error.is_some() {
         (StatusCode::CONFLICT, Html(html)).into_response()
     } else {
         page(html)
     }
 }
 
-pub(super) async fn attendance_view(State(app): State<App>, headers: HeaderMap) -> Response {
+#[derive(Deserialize)]
+pub(super) struct AttendanceQuery {
+    list: Option<String>,
+}
+
+pub(super) async fn attendance_view(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<AttendanceQuery>,
+) -> Response {
     let Some((_, session, a)) = actor(&app, &headers, None) else {
         return denied();
     };
     if !matches!(a.role, Role::Citizen | Role::Admin | Role::Operator) {
         return denied();
     }
-    attendance_page(&app, &session, a, None, None, None)
+    let selected = match query.list {
+        Some(id) => match Uuid::parse_str(&id) {
+            Ok(id) => Some(id),
+            Err(_) => return fail(StatusCode::BAD_REQUEST, "Ungültige Test-Listennummer."),
+        },
+        None => None,
+    };
+    attendance_page(
+        &app,
+        &session,
+        a,
+        AttendanceFeedback {
+            selected,
+            ..AttendanceFeedback::default()
+        },
+    )
+}
+
+pub(super) async fn attendance_details(
+    State(app): State<App>,
+    Path(list): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some((_, _, a)) = actor(&app, &headers, None)
+        .filter(|(_, _, a)| matches!(a.role, Role::Admin | Role::Operator))
+    else {
+        return denied();
+    };
+    let Ok(list) = Uuid::parse_str(&list) else {
+        return fail(StatusCode::BAD_REQUEST, "Ungültige Test-Listennummer.");
+    };
+    match app.attendance.session_roster(directory_id(a.account), list) {
+        Ok(records) => page(web::attendance_roster(
+            &records
+                .into_iter()
+                .map(|row| row.sas_number)
+                .collect::<Vec<_>>(),
+        )),
+        Err(AttendanceError::NotFound) => {
+            fail(StatusCode::NOT_FOUND, "Anwesenheitsliste nicht gefunden.")
+        }
+        Err(_) => fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Anwesenheit derzeit nicht verfügbar.",
+        ),
+    }
 }
 
 fn attendance_error(error: AttendanceError) -> &'static str {
@@ -100,58 +198,76 @@ pub(super) async fn attendance_action(
     let id = directory_id(a.account);
     let manager = matches!(a.role, Role::Admin | Role::Operator);
     let t = now();
-    match input.action.as_str() {
-        "open" if manager => match app.attendance.create_session(
-            id,
-            input.title.as_deref().unwrap_or("").trim(),
-            30,
-            t,
-        ) {
-            Ok(_) => attendance_page(
-                &app,
-                &session,
-                a,
-                Some("Test-Anwesenheitsliste geöffnet."),
-                None,
-                None,
-            ),
-            Err(e) => attendance_page(&app, &session, a, None, Some(attendance_error(e)), None),
-        },
+    let result = match input.action.as_str() {
+        "open" if manager => {
+            let duration = input.minutes.unwrap_or(30);
+            if !matches!(duration, 30 | 60 | 120 | 240) {
+                return fail(StatusCode::BAD_REQUEST, "Wähle eine angebotene Testdauer.");
+            }
+            app.attendance
+                .create_session(id, input.title.as_deref().unwrap_or("").trim(), duration, t)
+                .map(|list| AttendanceFeedback {
+                    selected: Some(list),
+                    status: Some("Test-Anwesenheitsliste geöffnet."),
+                    ..AttendanceFeedback::default()
+                })
+        }
         "pass" if a.role == Role::Citizen => match app.attendance.issue_self_pass(id, t) {
-            Ok(pass) => attendance_page(
-                &app,
-                &session,
-                a,
-                Some("Testcode gilt zwei Minuten."),
-                None,
-                Some(pass.as_qr()),
-            ),
-            Err(e) => attendance_page(&app, &session, a, None, Some(attendance_error(e)), None),
-        },
-        "scan" if manager => {
-            let Some(list) = input.session.and_then(|s| Uuid::parse_str(&s).ok()) else {
-                return fail(StatusCode::BAD_REQUEST, "Ungültige Test-Listennummer.");
-            };
-            match app
-                .attendance
-                .scan(id, list, input.token.as_deref().unwrap_or("").trim(), t)
-            {
-                Ok(ScanOutcome::Recorded) => {
-                    attendance_page(&app, &session, a, Some("Teilnahme erfasst."), None, None)
-                }
-                Ok(ScanOutcome::AlreadyPresent) => attendance_page(
+            Ok(pass) => {
+                return attendance_page(
                     &app,
                     &session,
                     a,
-                    Some("Teilnahme war bereits erfasst."),
-                    None,
-                    None,
-                ),
-                Err(AttendanceError::Forbidden) => denied(),
-                Err(e) => attendance_page(&app, &session, a, None, Some(attendance_error(e)), None),
+                    AttendanceFeedback {
+                        pass: Some(pass.as_qr()),
+                        status: Some("Testcode gilt zwei Minuten."),
+                        ..AttendanceFeedback::default()
+                    },
+                );
+            }
+            Err(e) => Err(e),
+        },
+        "scan" | "close" if manager => {
+            let Some(list) = input.session.and_then(|s| Uuid::parse_str(&s).ok()) else {
+                return fail(StatusCode::BAD_REQUEST, "Ungültige Test-Listennummer.");
+            };
+            if input.action == "close" {
+                app.attendance
+                    .close_session(id, list)
+                    .map(|()| AttendanceFeedback {
+                        status: Some("Anwesenheitsliste geschlossen."),
+                        ..AttendanceFeedback::default()
+                    })
+            } else {
+                app.attendance
+                    .scan(id, list, input.token.as_deref().unwrap_or("").trim(), t)
+                    .map(|outcome| AttendanceFeedback {
+                        selected: Some(list),
+                        status: Some(match outcome {
+                            ScanOutcome::Recorded => "Teilnahme erfasst.",
+                            ScanOutcome::AlreadyPresent => "Teilnahme war bereits erfasst.",
+                        }),
+                        ..AttendanceFeedback::default()
+                    })
             }
         }
-        _ => denied(),
+        _ => return denied(),
+    };
+    match result {
+        Ok(feedback) => attendance_page(&app, &session, a, feedback),
+        Err(AttendanceError::Forbidden) => denied(),
+        Err(AttendanceError::NotFound) => {
+            fail(StatusCode::NOT_FOUND, "Anwesenheitsliste nicht gefunden.")
+        }
+        Err(e) => attendance_page(
+            &app,
+            &session,
+            a,
+            AttendanceFeedback {
+                error: Some(attendance_error(e)),
+                ..AttendanceFeedback::default()
+            },
+        ),
     }
 }
 

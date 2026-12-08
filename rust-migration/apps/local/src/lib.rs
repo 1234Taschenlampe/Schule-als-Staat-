@@ -20,10 +20,13 @@ use uuid::Uuid;
 mod admin;
 mod civic;
 mod directory;
+mod guest;
 mod hours;
 mod onboarding;
+mod preferences;
 mod rooms;
 mod social;
+mod transactions;
 
 const TTL: u64 = 3600;
 const PASSWORD: &str = "nur-lokal";
@@ -50,6 +53,7 @@ struct Memory {
     reports: Vec<Report>,
     failed_logins: Vec<u64>,
     onboarding_steps: HashMap<u64, usize>,
+    card_designs: HashMap<u64, preferences::CardDesign>,
 }
 #[derive(Clone)]
 struct App {
@@ -59,6 +63,7 @@ struct App {
     civics: Arc<roth_civics::Civics>,
     hours: Arc<Mutex<hours::Hours>>,
     rooms: Arc<Mutex<rooms::Rooms>>,
+    guests: Arc<Mutex<guest::Guests>>,
     catalog: Arc<Mutex<directory::Catalog>>,
     social: Arc<Mutex<social::Social>>,
 }
@@ -106,7 +111,7 @@ fn app_with_social(social: social::Social) -> Router {
         .route("/", get(home))
         .route("/login", post(login))
         .route("/logout", post(logout))
-        .route("/id", get(identity))
+        .route("/id", get(preferences::view).post(preferences::save))
         .route("/profile", get(profile))
         .route("/pay", get(pay_view).post(pay))
         .route("/cash", get(cash_view).post(cash))
@@ -119,6 +124,7 @@ fn app_with_social(social: social::Social) -> Router {
             "/attendance",
             get(civic::attendance_view).post(civic::attendance_action),
         )
+        .route("/attendance/{list}", get(civic::attendance_details))
         .route("/votes", get(civic::vote_view).post(civic::vote_action))
         .route("/areas", get(directory::areas))
         .route("/map", get(directory::map))
@@ -130,6 +136,8 @@ fn app_with_social(social: social::Social) -> Router {
         .route("/hours", get(hours::view).post(hours::action))
         .merge(social::routes())
         .merge(admin::routes())
+        .merge(transactions::routes())
+        .merge(guest::routes())
         .merge(onboarding::routes())
         .route("/rooms", get(rooms::view).post(rooms::action))
         .layer(DefaultBodyLimit::max(8_192))
@@ -140,6 +148,7 @@ fn app_with_social(social: social::Social) -> Router {
             attendance: Arc::new(civic::attendance_seed()),
             civics: Arc::new(civic::voting_seed()),
             hours: Arc::new(Mutex::new(hours::Hours::seeded())),
+            guests: Arc::new(Mutex::new(guest::Guests::default())),
             rooms: Arc::new(Mutex::new(rooms::Rooms::default())),
             catalog: Arc::new(Mutex::new(directory::Catalog::seeded())),
             social: Arc::new(Mutex::new(social)),
@@ -353,16 +362,6 @@ async fn logout(State(app): State<App>, headers: HeaderMap, Form(input): Form<In
     };
     app.memory.lock().unwrap().sessions.remove(&id);
     set_cookie(Redirect::to("/").into_response(), "", 0)
-}
-async fn identity(State(app): State<App>, headers: HeaderMap) -> Response {
-    let Some((_, s, a)) = actor(&app, &headers, None) else {
-        return denied();
-    };
-    page(web::identity(
-        &s.csrf,
-        &format!("{:05}", 50_000 + a.account),
-        &format!("TEST-{:04}", a.account),
-    ))
 }
 async fn profile(State(app): State<App>, headers: HeaderMap) -> Response {
     let Some((_, s, a)) = actor(&app, &headers, None) else {

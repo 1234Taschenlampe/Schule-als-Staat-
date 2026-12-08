@@ -199,6 +199,8 @@ async fn operator_records_one_attendance_for_student_with_temporary_pass() {
     let a = roth_local::app();
     let (student, student_csrf) = session(&a, "test-0942").await;
     let (operator, operator_csrf) = session(&a, "test-operator").await;
+    let (admin, _) = session(&a, "test-admin").await;
+    let (peer, _) = session(&a, "test-0943").await;
     let (cash, _) = session(&a, "test-kasse").await;
     assert_eq!(call(&a, "GET", "/attendance", &cash, "").await.0, 403);
     let (_, _, page) = call(
@@ -240,6 +242,64 @@ async fn operator_records_one_attendance_for_student_with_temporary_pass() {
     // A repeat may be reported as already present or a consumed code, but never counts twice.
     let (_, _, page) = call(&a, "POST", "/attendance", &operator, &scan).await;
     assert!(page.contains("Erfasste Teilnahmen</dt><dd>1</dd>"));
+    let roster = format!("/attendance/{id}");
+    let out = call(&a, "GET", &roster, &operator, "").await;
+    assert_eq!(out.0, 200);
+    assert!(out.2.contains("50942"));
+    assert!(!out.2.contains("TEST-0942"));
+    assert_eq!(call(&a, "GET", &roster, &admin, "").await.0, 200);
+    assert_eq!(call(&a, "GET", &roster, &student, "").await.0, 403);
+    assert!(
+        call(&a, "GET", "/attendance", &student, "")
+            .await
+            .2
+            .contains("Lokale Testliste")
+    );
+    assert!(
+        !call(&a, "GET", "/attendance", &peer, "")
+            .await
+            .2
+            .contains("Lokale Testliste")
+    );
+    let close = |token| format!("csrf={token}&action=close&session={id}");
+    assert_eq!(
+        call(
+            &a,
+            "POST",
+            "/attendance",
+            &student,
+            &close(student_csrf.as_str())
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        call(&a, "POST", "/attendance", &operator, &close("bad"))
+            .await
+            .0,
+        403
+    );
+    let response = call(
+        &a,
+        "POST",
+        "/attendance",
+        &operator,
+        &close(operator_csrf.as_str()),
+    )
+    .await;
+    assert_eq!(response.0, 200);
+    assert!(response.2.contains("Anwesenheitsliste geschlossen."));
+    assert_eq!(
+        call(&a, "POST", "/attendance", &operator, &scan).await.0,
+        409
+    );
+    assert!(
+        call(&a, "GET", &roster, &operator, "")
+            .await
+            .2
+            .contains("50942")
+    );
 }
 
 #[tokio::test]

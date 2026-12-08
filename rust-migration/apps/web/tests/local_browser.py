@@ -88,6 +88,15 @@ def civic_browser(admin, operator, payer, base):
         "xpath=following-sibling::dd"
     )).to_have_text("1")
     assert_layout(operator)
+    operator.get_by_role("link", name="Einträge ansehen").click()
+    expect(operator.get_by_role("heading", name="Teilnehmerliste")).to_be_visible()
+    expect(operator.get_by_text("50001", exact=True)).to_be_visible()
+    assert payer.goto(base + "/attendance/" + session).status == 403
+    payer.goto(base + "/attendance")
+    expect(payer.get_by_text("Synthetische Anwesenheit", exact=True)).to_be_visible()
+    operator.get_by_role("link", name="Zurück zur Anwesenheit").click()
+    operator.get_by_role("button", name="Liste schließen").click()
+    expect(operator.get_by_role("status")).to_have_text("Anwesenheitsliste geschlossen.")
 
     admin.goto(base + "/votes")
     admin.get_by_label("Titel der Abstimmung").fill("Synthetischer Projekttag")
@@ -215,6 +224,24 @@ def run(base, chromium, civic=False, cash_book=False):
             assert_layout(admin)
             payer.get_by_role("link", name="Start", exact=True).click()
             expect(payer.get_by_text("10,00", exact=True)).to_be_visible()
+            payer.get_by_role("link", name="Profil").click()
+            payer.get_by_role("link", name="Eigene Kontobewegungen").click()
+            expect(payer.get_by_text("Zahlung · zurückgebucht", exact=False)).to_be_visible()
+            expect(payer.get_by_text("Rückbuchung zu Beleg " + receipt, exact=False)).to_be_visible()
+            assert payer.goto(base + "/admin/transactions").status == 403
+            assert payer.goto(base + "/admin/guest-visa").status == 403
+
+            admin.goto(base + "/admin")
+            admin.get_by_role("link", name="Digitale Testbelege").click()
+            expect(admin.get_by_role("heading", name="Digitales Buchungsjournal")).to_be_visible()
+            expect(admin.get_by_text("Rückbuchung zu Beleg " + receipt, exact=False)).to_be_visible()
+            admin.goto(base + "/admin")
+            admin.get_by_role("link", name="Gast-ViSA-Testanträge").click()
+            expect(admin.get_by_role("button", name="Im Test genehmigen")).to_have_count(1)
+            admin.get_by_role("button", name="Im Test genehmigen").click()
+            expect(admin.get_by_text("Status: Im Test genehmigt")).to_be_visible()
+            admin.get_by_role("link", name="Offene Testanträge").click()
+            expect(admin.get_by_text("Status: Im Test genehmigt")).to_have_count(0)
             if civic:
                 operator_context = browser.new_context(viewport={"width": 1280, "height": 800})
                 try:

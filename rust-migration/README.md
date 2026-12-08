@@ -28,6 +28,8 @@ Speichermodus beschrieben.
    seinen zwei Minuten gültigen Testcode, der Operator erfasst ihn per
    manueller Eingabe. Unter **Abstimmungen** öffnet und schließt der Admin eine
    Testwahl mit zwei Optionen. Ergebnisse sind erst nach Schließung sichtbar.
+   Der Operator kann seine Listen auswählen, schließen und die erfassten
+   SAS-Testnummern nachsehen. Bürger sehen nur ihre eigenen Teilnahmen.
 7. **Zur Kasse → Zum separaten Bargeldbuch**: Einen Test-Barverkauf erfassen
    (z. B. 175 Cent). Das digitale Guthaben bleibt gleich. Die Kasse sieht eigene
    Belege, Admin alle; eine Wiederholung desselben Formulars bucht nicht doppelt.
@@ -48,6 +50,13 @@ Speichermodus beschrieben.
 11. Im **Profil** lässt sich der rollenabhängige **Rundgang** freiwillig öffnen.
     Der Abschluss bleibt beim Ab- und Wiederanmelden im laufenden Prozess
     erhalten, ein Besuch startet den Rundgang nicht automatisch.
+12. **Profil → Eigene Kontobewegungen** zeigt nur eigene digitale Testbelege,
+    Rückbuchungen separat. Admin sieht unter **Verwaltung** ein separates
+    Journal und drei feste Gast-ViSA-Testanträge. Letztere sind reine
+    Workflow-Tests ohne Kontoanlage, E-Mail, Steuerdaten oder Zahlung.
+13. Unter **Ausweis** können Bürger ein Test-Design und eine eigene Farbe
+    wählen. Kennungen bleiben unverändert, Änderungen bleiben nur lokal
+    bis zum Prozessende.
 
 ### Optional: vorgegebene soziale Testeinträge behalten
 Setze `ROTH_SOCIAL_SNAPSHOT_DIR` vor dem Start auf einen absoluten Pfad zu

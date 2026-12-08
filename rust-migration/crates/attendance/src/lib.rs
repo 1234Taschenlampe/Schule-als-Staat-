@@ -15,6 +15,7 @@ const PASS_TTL_SECONDS: u64 = 120;
 const REFRESH_COOLDOWN_SECONDS: u64 = 6;
 const MAX_SESSION_MINUTES: u16 = 480;
 const MAX_EVENTS: usize = 40;
+const MAX_STORED_EVENTS: usize = 1_000;
 const MAX_HISTORY: usize = 20;
 type TokenHash = [u8; 32];
 
@@ -192,7 +193,7 @@ impl Attendance {
         getrandom::fill(&mut bytes).map_err(|_| AttendanceError::Unavailable)?;
         let id = Builder::from_random_bytes(bytes).into_uuid();
         let mut state = self.lock()?;
-        if state.sessions.contains_key(&id) {
+        if state.sessions.len() >= MAX_STORED_EVENTS || state.sessions.contains_key(&id) {
             return Err(AttendanceError::Unavailable);
         }
         state.sessions.insert(
