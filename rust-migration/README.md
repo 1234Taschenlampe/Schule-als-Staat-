@@ -52,6 +52,29 @@ kann Miniflare lokal installiert werden (`npm install --no-save --ignore-scripts
 in einem separaten Testordner). Dann `MINIFLARE_DIR=/pfad/node_modules/miniflare node apps/worker/local-smoke.cjs`
 ausführen. Keine Cloudflare-Anmeldung erforderlich.
 
+## Lesende Alt-API-Verträge (nur Loopback)
+`cargo test --locked -p roth-legacy-read` startet synthetische API-Fixtures
+auf einem freien lokalen Port und prüft tatsächliche HTTP-Anfragen.
+Die Pfade richten sich nach Supabase [Auth getUser](https://supabase.com/docs/reference/javascript/auth-getuser),
+[RPC](https://supabase.com/docs/reference/javascript/rpc) und dem belegten
+Referenzstand `719c6b8dab` (`supabase/schema.sql`, `supabase/v13_school_roles.sql`,
+`staging/issue73-sas-number-identifier-cutover.sql`). Keine Live-Paritätsaussage.
+
+1. `GET /auth/v1/user`: nur authentifizierte, nicht-anonyme Fixture-UUID.
+2. `GET /rest/v1/profiles?select=id,role&id=eq.<uuid>`: genau eine eigene Zeile.
+   Keine Namen; Systemrolle getrennt von Schulberufen.
+3. `POST /rest/v1/rpc/my_sas_number` und `my_school_roles` mit leerem
+   JSON-Objekt: nur lesende vorhandene RPCs, kein beliebiger Zielpfad.
+4. Eine 5-stellige Kennung bleibt Text, auch wenn sie mit 0 beginnt; NULL wird
+   nicht zu einer Ersatznummer. Fehlende, mehrdeutige oder widersprüchliche
+   Antworten geben kein vollständiges Profil und keine Privilegien frei.
+
+Der Client akzeptiert ausschließlich 127.0.0.1 und Testtoken mit
+`roth-fixture-`-Präfix, ohne DNS, Weiterleitungen oder Proxy; feste
+Zeit- und Größenlimits. Kein Produktionsschlüssel, keine Anmeldung, keine
+Service-Role, keine Portal-Anbindung. Die Tests ersetzen keinen Nachweis von
+echter Supabase-Authentifizierung, RLS oder Datenmigration.
+
 ## Freigabe und Rückweg
 Keine Produktion umgestellt: Der aktuelle Rückweg ist schlicht, Vorschauprozess
 beenden und Zweig/Draft nicht mergen. Vor einer späteren Freigabe fehlen
