@@ -1,0 +1,9 @@
+[package]
+name = "roth-local-store"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }

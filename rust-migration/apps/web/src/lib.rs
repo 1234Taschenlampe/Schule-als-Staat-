@@ -8,6 +8,7 @@ mod civic;
 pub use civic::{attendance, voting, AttendanceView, PollView, VoteOption, VotingView};
 
 pub const CSS: &str = include_str!("app.css");
+pub const EMBLEM: &[u8] = include_bytes!("wappen.webp");
 
 fn escaped(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
@@ -37,33 +38,71 @@ fn form(action: &'static str, csrf: &str, body: &str) -> String {
     format!(r#"<form method="post" action="{action}">{csrf}{body}</form>"#)
 }
 
+fn icon(name: &str) -> &'static str {
+    match name {
+        "Start" => "M3 11l9-8 9 8v9h-6v-6H9v6H3z",
+        "Bereiche" => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "Bezahlen" => "M3 5h18v14H3z M3 9h18 M7 15h4",
+        "Ausweis" | "Mein Ausweis" => "M3 5h18v14H3z M7 9h3v3H7z M6 16h5 M14 9h4 M14 13h4",
+        "Raumplan" => "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15",
+        "Geschäfte" => "M3 8h18 M5 8v12h14V8 M4 8l2-4h12l2 4 M9 20v-6h6v6",
+        _ => "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
+    }
+}
+
+fn nav_link(url: &str, label: &str, current: &str) -> String {
+    let active = if current == url {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
+    format!(
+        r#"<a href="{url}"{active}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{}"/></svg><span>{label}</span></a>"#,
+        icon(label)
+    )
+}
+
 fn page(title: &str, current: &'static str, body: &str, authenticated: bool) -> String {
-    let mut nav = String::new();
-    if authenticated {
-        nav.push_str(r#"<nav aria-label="Hauptnavigation">"#);
-        for (url, label) in [
+    let nav = if authenticated {
+        [
             ("/", "Start"),
+            ("/areas", "Bereiche"),
             ("/pay", "Bezahlen"),
             ("/id", "Ausweis"),
             ("/profile", "Profil"),
-        ] {
-            let active = if current == url {
-                r#" aria-current="page""#
-            } else {
-                ""
-            };
-            write!(nav, r#"<a href="{url}"{active}>{label}</a>"#).expect("String writing");
-        }
-        nav.push_str("</nav>");
-    }
+        ]
+        .into_iter()
+        .map(|(url, label)| nav_link(url, label, current))
+        .collect::<String>()
+    } else {
+        String::new()
+    };
+    let sidebar = if authenticated {
+        format!(
+            r#"<aside class="desk"><a class="brand" href="/"><img src="/emblem.webp" alt="">Roth Vegas</a><nav aria-label="Hauptnavigation Desktop">{nav}</nav></aside>"#
+        )
+    } else {
+        String::new()
+    };
+    let mobile = if authenticated {
+        format!(r#"<nav class="dock" aria-label="Mobile Hauptnavigation">{nav}</nav>"#)
+    } else {
+        String::new()
+    };
+    let body_class = if authenticated { "portal" } else { "entry" };
     let title = escaped(title);
     format!(
         r##"<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><meta name="robots" content="noindex,nofollow"><title>{title} · Roth Vegas</title><link rel="stylesheet" href="/app.css"></head>
-<body><a class="skip" href="#content">Zum Inhalt</a><header><div class="wrap"><a class="brand" href="/">Roth Vegas</a>{nav}</div></header>
+<body class="{body_class}"><a class="skip" href="#content">Zum Inhalt</a>{sidebar}<header class="topbar"><div class="wrap"><a class="brand" href="/"><img src="/emblem.webp" alt="">Roth Vegas</a><small>Lokale Vorschau</small></div></header>
 <main id="content" class="wrap" tabindex="-1"><h1>{title}</h1>{body}</main>
-<footer><div class="wrap">Isolierte Rust-Vorschau · Nur synthetische Testdaten</div></footer></body></html>"##
+<footer><div class="wrap">Isolierte Rust-Vorschau · Nur synthetische Testdaten</div></footer>{mobile}</body></html>"##
     )
+}
+
+/// Shell for local Rust feature pages; callers construct their trusted markup.
+pub fn feature_page(title: &str, active: &'static str, trusted_html: &str) -> String {
+    page(title, active, trusted_html, true)
 }
 
 fn message(text: Option<&str>, error: bool) -> String {
@@ -130,10 +169,19 @@ pub fn login(csrf: &str, error: Option<&str>) -> String {
 }
 
 pub fn dashboard(_csrf: &str, role: &str, balance_minor: i64) -> String {
-    let summary = details(&[
-        ("Rolle", role_name(role)),
-        ("Guthaben", &amount(balance_minor)),
-    ]);
+    let summary = format!(
+        r#"<section class="balance"><h2>Verfügbares Guthaben</h2><strong>{}</strong><p>Schulwährung · nur lokale Testdaten</p></section>"#,
+        amount(balance_minor)
+    );
+    let shortcuts = [
+        ("/pay", "Bezahlen"),
+        ("/id", "Mein Ausweis"),
+        ("/map", "Raumplan"),
+        ("/shops", "Geschäfte"),
+    ]
+    .into_iter()
+    .map(|(url, label)| nav_link(url, label, ""))
+    .collect::<String>();
     let cashier = if matches!(role, "cashier" | "admin" | "Kasse" | "Admin") {
         r#"<p><a href="/cash">Zur Kasse</a></p>"#
     } else {
@@ -152,11 +200,21 @@ pub fn dashboard(_csrf: &str, role: &str, balance_minor: i64) -> String {
     } else {
         ""
     };
+    if !administrative.is_empty() {
+        return page(
+            "Start",
+            "/",
+            &format!(
+                r#"<h2>Verwaltungsübersicht</h2><p>Konten, Finanzen und Schulbetrieb.</p><h2>Finanzen und Administration</h2><section class="module-list">{administrative}{cashier}</section><h2>Schulbetrieb</h2><section class="module-list">{civic}<p><a href="/areas">Alle Bereiche</a></p></section>"#
+            ),
+            true,
+        );
+    }
     page(
         "Start",
         "/",
         &format!(
-            r#"{summary}<p><a href="/id">Zum Bürgerausweis</a></p><p><a href="/pay">Zahlung prüfen</a></p>{cashier}{administrative}{civic}"#
+            r#"{summary}<section class="shortcuts" aria-label="Wichtige Funktionen">{shortcuts}</section><h2>Aktuelles und Aufgaben</h2><section class="module-list">{cashier}{administrative}{civic}<p><a href="/areas">Alle Bereiche</a></p></section>"#
         ),
         true,
     )
@@ -405,6 +463,7 @@ fn encoded_qr(token: &str, label: &'static str) -> Option<String> {
     let code = QrCode::new(token.as_bytes()).ok()?;
     let width = code.width();
     let side = width + 8;
+    let display = side * 5;
     let mut dark = String::new();
     for y in 0..width {
         for x in 0..width {
@@ -414,7 +473,7 @@ fn encoded_qr(token: &str, label: &'static str) -> Option<String> {
         }
     }
     Some(format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" class="payment-qr" role="img" aria-label="{label}" viewBox="0 0 {side} {side}" width="216" height="216" shape-rendering="crispEdges"><rect width="{side}" height="{side}" fill="white"/><path d="{dark}" fill="black"/></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" class="payment-qr" role="img" aria-label="{label}" viewBox="0 0 {side} {side}" width="{display}" height="{display}" shape-rendering="crispEdges"><rect width="{side}" height="{side}" fill="white"/><path d="{dark}" fill="black"/></svg>"#
     ))
 }
 
@@ -463,7 +522,8 @@ mod tests {
     fn shows_leading_zero_in_sas_number_and_no_fake_qr() {
         let doc = identity("unused", "00123", "SYNTHETIC0");
         assert!(doc.contains("00123"));
-        assert!(!doc.contains("<img"));
+        assert!(!doc.contains("class=\"payment-qr\""));
+        assert!(!doc.contains("src=\"data:image"));
         assert!(doc.contains("noch nicht verfügbar"));
     }
 
@@ -502,7 +562,7 @@ mod tests {
         assert!(doc.contains(token));
         assert!(doc.contains("keinen produktiven Zahlungslink"));
         let malformed = payment_token("csrf", "<&>", 100);
-        assert!(!malformed.contains("<svg"));
+        assert!(!malformed.contains("class=\"payment-qr\""));
         assert!(malformed.contains("&lt;&amp;&gt;"));
     }
 

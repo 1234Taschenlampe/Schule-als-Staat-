@@ -18,6 +18,8 @@ use std::{
 use uuid::Uuid;
 
 mod civic;
+mod directory;
+mod social;
 
 const TTL: u64 = 3600;
 const PASSWORD: &str = "nur-lokal";
@@ -43,6 +45,7 @@ struct App {
     bank: Arc<Bank>,
     attendance: Arc<roth_attendance::Attendance>,
     civics: Arc<roth_civics::Civics>,
+    social: Arc<Mutex<social::Social>>,
 }
 #[derive(Deserialize)]
 struct Input {
@@ -70,6 +73,10 @@ pub fn app() -> Router {
             "/app.css",
             get(|| async { ([("content-type", "text/css; charset=utf-8")], web::CSS) }),
         )
+        .route(
+            "/emblem.webp",
+            get(|| async { ([("content-type", "image/webp")], web::EMBLEM) }),
+        )
         .route("/", get(home))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -86,6 +93,11 @@ pub fn app() -> Router {
             get(civic::attendance_view).post(civic::attendance_action),
         )
         .route("/votes", get(civic::vote_view).post(civic::vote_action))
+        .route("/areas", get(directory::areas))
+        .route("/map", get(directory::map))
+        .route("/shops", get(directory::shops))
+        .route("/events", get(directory::events))
+        .merge(social::routes())
         .layer(DefaultBodyLimit::max(8_192))
         .layer(axum::middleware::from_fn(local_headers))
         .with_state(App {
@@ -93,6 +105,7 @@ pub fn app() -> Router {
             bank: Arc::new(bank),
             attendance: Arc::new(civic::attendance_seed()),
             civics: Arc::new(civic::voting_seed()),
+            social: Arc::new(Mutex::new(social::Social::seeded())),
         })
 }
 

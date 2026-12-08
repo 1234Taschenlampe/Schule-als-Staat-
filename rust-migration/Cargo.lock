@@ -738,6 +738,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "roth-local-store"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "roth-offline-admin"
 version = "0.1.0"
 dependencies = [

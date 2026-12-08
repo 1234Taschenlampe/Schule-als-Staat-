@@ -29,6 +29,9 @@ veröffentlicht nichts und ein Neustart verwirft alle Vorschauänderungen.
    (z. B. 175 Cent). Das digitale Guthaben bleibt gleich. Die Kasse sieht eigene
    Belege, Admin alle; eine Wiederholung desselben Formulars bucht nicht doppelt.
    Wie alle Vorschau-Buchungen gehen diese Belege beim Neustart verloren.
+8. **Bereiche** enthält die lokale Suche, Raumdaten, Shop-/Terminbeispiele
+   sowie Schwarzes Brett, Blog und Fundbüro. Inhalte/Buchungen hier nicht
+   mit der offiziellen Live-Seite verwechseln.
 
 ## Abnahme reproduzieren
 ```sh
