@@ -1,14 +1,16 @@
-//! Server-rendered, read-only module directory for the isolated Rust portal.
+//! Server-rendered module directory and process-local catalogs for the isolated Rust portal.
 //! School room labels are public design references; events and shops are fixtures.
 
-use super::{App, actor, denied, page};
+use super::{App, actor, denied, fail, now, page};
 use axum::{
+    Form,
     extract::{Query, State},
-    http::HeaderMap,
-    response::Response,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Redirect, Response},
 };
+use roth_bank::Role;
 use serde::Deserialize;
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
 struct Room {
     code: &'static str,
@@ -17,47 +19,120 @@ struct Room {
     point: Option<(f64, f64)>,
 }
 
-struct Listing {
-    title: &'static str,
-    meta: &'static str,
-    detail: &'static str,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CatalogKind {
+    Shop,
+    Event,
 }
 
-const SHOPS: &[Listing] = &[
-    Listing {
-        title: "Test-Bäckerei",
-        meta: "A003 · Erdgeschoss",
-        detail: "Beispiel für einen Verkaufsstand. Hier wird nichts bestellt oder bezahlt.",
-    },
-    Listing {
-        title: "Demo-Werkstatt",
-        meta: "C106 · 1. Obergeschoss",
-        detail: "Beispiel für einen Werkstand. Es gibt keinen echten Warenbestand.",
-    },
-    Listing {
-        title: "Test-Lesecafé",
-        meta: "D201 · 2. Obergeschoss",
-        detail: "Beispiel für einen Treffpunkt mit Kasse. Kein echter Betrieb.",
-    },
-];
+impl CatalogKind {
+    const fn path(self) -> &'static str {
+        match self {
+            Self::Shop => "/shops",
+            Self::Event => "/events",
+        }
+    }
 
-const EVENTS: &[Listing] = &[
-    Listing {
-        title: "Eröffnung (Demo)",
-        meta: "12. Juli 2027 · 09:00 Uhr",
-        detail: "Beispieltermin für die Eröffnung der Projektwoche. Nicht bestätigt.",
-    },
-    Listing {
-        title: "Werkstattführung (Demo)",
-        meta: "14. Juli 2027 · 11:00 Uhr · C106",
-        detail: "Beispieltermin für einen Werkstattbesuch. Keine Anmeldung möglich.",
-    },
-    Listing {
-        title: "Abschlussrunde (Demo)",
-        meta: "16. Juli 2027 · 12:00 Uhr",
-        detail: "Beispieltermin zum Ende der Projektwoche. Nicht bestätigt.",
-    },
-];
+    const fn title(self) -> &'static str {
+        match self {
+            Self::Shop => "Geschäfte",
+            Self::Event => "Veranstaltungen",
+        }
+    }
+}
+
+struct Listing {
+    id: u64,
+    kind: CatalogKind,
+    title: String,
+    meta: String,
+    detail: String,
+    start: String,
+    end: String,
+    starts_at: u64,
+    archived: bool,
+    attendees: BTreeSet<u64>,
+}
+
+pub(super) struct Catalog {
+    entries: Vec<Listing>,
+    next_id: u64,
+}
+
+impl Catalog {
+    pub(super) fn seeded() -> Self {
+        use CatalogKind::{Event, Shop};
+        let entries = [
+            (
+                Shop,
+                "Test-Bäckerei",
+                "A003 · Erdgeschoss",
+                "Beispiel für einen Verkaufsstand. Hier wird nichts bestellt oder bezahlt.",
+                "",
+                "",
+            ),
+            (
+                Shop,
+                "Demo-Werkstatt",
+                "C106 · 1. Obergeschoss",
+                "Beispiel für einen Werkstand. Es gibt keinen echten Warenbestand.",
+                "",
+                "",
+            ),
+            (
+                Shop,
+                "Test-Lesecafé",
+                "D201 · 2. Obergeschoss",
+                "Beispiel für einen Treffpunkt mit Kasse. Kein echter Betrieb.",
+                "",
+                "",
+            ),
+            (
+                Event,
+                "Eröffnung (Demo)",
+                "",
+                "Beispieltermin für die Eröffnung der Projektwoche. Nicht bestätigt.",
+                "2027-07-12T09:00",
+                "2027-07-12T10:00",
+            ),
+            (
+                Event,
+                "Werkstattführung (Demo)",
+                "C106",
+                "Beispieltermin für einen Werkstattbesuch. Nur eine Testanmeldung.",
+                "2027-07-14T11:00",
+                "2027-07-14T12:00",
+            ),
+            (
+                Event,
+                "Abschlussrunde (Demo)",
+                "",
+                "Beispieltermin zum Ende der Projektwoche. Nicht bestätigt.",
+                "2027-07-16T12:00",
+                "2027-07-16T13:00",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (kind, title, meta, detail, start, end))| Listing {
+            id: i as u64 + 1,
+            kind,
+            title: title.into(),
+            meta: meta.into(),
+            detail: detail.into(),
+            start: start.into(),
+            end: end.into(),
+            starts_at: parse_utc(start).unwrap_or_default(),
+            archived: false,
+            attendees: BTreeSet::new(),
+        })
+        .collect();
+        Self {
+            entries,
+            next_id: 7,
+        }
+    }
+}
 
 #[derive(Default, Deserialize)]
 pub(super) struct Filters {
@@ -137,9 +212,9 @@ pub(super) async fn areas(
     headers: HeaderMap,
     Query(filters): Query<Filters>,
 ) -> Response {
-    if actor(&app, &headers, None).is_none() {
+    let Some((_, _, user)) = actor(&app, &headers, None) else {
         return denied();
-    }
+    };
     let query = filters.query();
     let q = query.to_lowercase();
     let mut body = search("/areas", &query, u8::MAX);
@@ -190,6 +265,11 @@ pub(super) async fn areas(
             &[
                 ("Abstimmungen", "/votes", "Lokale Testwahl"),
                 ("Anwesenheit", "/attendance", "Teilnahme mit Testcode"),
+                (
+                    "Arbeitszeit",
+                    "/hours",
+                    "Arbeitszeiten erfassen und ansehen",
+                ),
             ],
         ),
     ];
@@ -197,7 +277,9 @@ pub(super) async fn areas(
     for &(heading, entries) in groups {
         let mut rows = String::new();
         for &(name, uri, description) in entries {
-            if matches(&q, &[heading, name, description]) {
+            if (uri != "/hours" || user.role != Role::Cashier)
+                && matches(&q, &[heading, name, description])
+            {
                 write!(
                     rows,
                     r#"<li><a href="{uri}"><strong>{name}</strong></a> · {description}</li>"#
@@ -284,63 +366,9 @@ pub(super) async fn map(
     page(render("Raumplan", &body))
 }
 
-fn list(title: &str, action: &str, query: &str, subtitle: &str, entries: &[Listing]) -> Response {
-    let q = query.to_lowercase();
-    let mut body = search(action, query, u8::MAX);
-    write!(body, r#"<p class="help">Ausschließlich erfundene Beispiele, keine Live-Daten.</p><section aria-labelledby="entry-heading"><h2 id="entry-heading">{subtitle}</h2>"#).unwrap();
-    let mut count = 0;
-    for entry in entries {
-        if !matches(&q, &[entry.title, entry.meta, entry.detail]) {
-            continue;
-        }
-        count += 1;
-        write!(
-            body,
-            "<article class=\"poll\"><h3>{}</h3><p><strong>{}</strong></p><p>{}</p></article>",
-            entry.title, entry.meta, entry.detail
-        )
-        .unwrap();
-    }
-    if count == 0 {
-        body.push_str(r#"<p role="status">Keine passenden Testeinträge.</p>"#);
-    }
-    body.push_str("</section>");
-    page(render(title, &body))
-}
-
-pub(super) async fn shops(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Query(filters): Query<Filters>,
-) -> Response {
-    if actor(&app, &headers, None).is_none() {
-        return denied();
-    }
-    list(
-        "Geschäfte",
-        "/shops",
-        &filters.query(),
-        "Geschäfte und Kassen",
-        SHOPS,
-    )
-}
-
-pub(super) async fn events(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Query(filters): Query<Filters>,
-) -> Response {
-    if actor(&app, &headers, None).is_none() {
-        return denied();
-    }
-    list(
-        "Veranstaltungen",
-        "/events",
-        &filters.query(),
-        "Veranstaltungen und Termine",
-        EVENTS,
-    )
-}
+mod catalog;
+use catalog::parse_utc;
+pub(super) use catalog::{event_action, events, shop_action, shops};
 
 // Public reference: 20261023_rng_official_classrooms_47.sql. D102 has no pin.
 const ROOMS: &[Room] = &[

@@ -227,3 +227,185 @@ async fn lost_property_has_owner_scoped_removal_and_admin_resolution() {
         303
     );
 }
+
+struct PrivateTestDir(std::path::PathBuf);
+
+impl PrivateTestDir {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("roth-social-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn file(&self) -> std::path::PathBuf {
+        self.0.join("roth-vegas-demo.json")
+    }
+}
+
+impl Drop for PrivateTestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn fixture_draft_survives_reload_and_publishes_to_other_roles() {
+    let dir = PrivateTestDir::new();
+    let app = roth_local::app_with_social_snapshot(&dir.0).unwrap();
+    let (admin, token) = identity(&app, "test-admin").await;
+    assert!(!dir.file().exists());
+    let board = request(&app, "GET", "/blog", &admin, "").await.2;
+    assert!(board.contains("Testdatei aktiv"));
+    assert!(!board.contains("entry-title"));
+    let create = format!("csrf={token}&action=create&kind=draft&fixture=example");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/blog",
+            &admin,
+            &format!("{create}&title=Custom+sentinel")
+        )
+        .await
+        .0,
+        400,
+    );
+    assert!(!dir.file().exists());
+    assert_eq!(request(&app, "POST", "/blog", &admin, &create).await.0, 303);
+    let fixture = std::fs::read_to_string(dir.file()).unwrap();
+    assert!(fixture.contains("Testbeitrag: Projekttagebuch"));
+    for forbidden in ["Custom sentinel", "test-admin", "nur-lokal", &token, &admin] {
+        assert!(!fixture.contains(forbidden));
+    }
+    drop(app);
+    let app = roth_local::app_with_social_snapshot(&dir.0).unwrap();
+    assert_eq!(request(&app, "GET", "/blog", &admin, "").await.0, 403);
+    let (admin, token) = identity(&app, "test-admin").await;
+    let (citizen, citizen_token) = identity(&app, "test-0001").await;
+    assert!(
+        request(&app, "GET", "/blog", &admin, "")
+            .await
+            .2
+            .contains("<h3>Testbeitrag: Projekttagebuch</h3>")
+    );
+    assert!(
+        !request(&app, "GET", "/blog", &citizen, "")
+            .await
+            .2
+            .contains("<h3>Testbeitrag: Projekttagebuch</h3>")
+    );
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/blog",
+            &citizen,
+            &format!("csrf={citizen_token}&action=publish&id=4")
+        )
+        .await
+        .0,
+        403,
+    );
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/blog",
+            &admin,
+            &format!("csrf={token}&action=publish&id=4")
+        )
+        .await
+        .0,
+        303,
+    );
+    drop(app);
+    let app = roth_local::app_with_social_snapshot(&dir.0).unwrap();
+    let (citizen, _) = identity(&app, "test-0001").await;
+    assert!(
+        request(&app, "GET", "/blog", &citizen, "")
+            .await
+            .2
+            .contains("<h3>Testbeitrag: Projekttagebuch</h3>")
+    );
+}
+
+#[tokio::test]
+async fn disk_failure_rolls_back_mutation_and_tampered_snapshot_is_not_overwritten() {
+    let dir = PrivateTestDir::new();
+    let app = roth_local::app_with_social_snapshot(&dir.0).unwrap();
+    let (citizen, token) = identity(&app, "test-0001").await;
+    let create = format!("csrf={token}&action=create&kind=found&fixture=example");
+    std::fs::create_dir(dir.file()).unwrap();
+    assert_eq!(
+        request(&app, "POST", "/lost", &citizen, &create).await.0,
+        503
+    );
+    assert!(
+        !request(&app, "GET", "/lost", &citizen, "")
+            .await
+            .2
+            .contains("<h3>Testfund: Blauer Stift</h3>")
+    );
+    std::fs::remove_dir(dir.file()).unwrap();
+    assert_eq!(
+        request(&app, "POST", "/lost", &citizen, &create).await.0,
+        303
+    );
+    let fixture = std::fs::read_to_string(dir.file()).unwrap();
+    let tampered = fixture.replace("Testfund: Blauer Stift", "Tampered fixture");
+    assert_ne!(fixture, tampered);
+    std::fs::write(dir.file(), &tampered).unwrap();
+    assert!(roth_local::app_with_social_snapshot(&dir.0).is_err());
+    assert_eq!(std::fs::read_to_string(dir.file()).unwrap(), tampered);
+}
+
+#[tokio::test]
+async fn resolved_lost_fixture_stays_resolved_after_restart() {
+    let dir = PrivateTestDir::new();
+    let app = roth_local::app_with_social_snapshot(&dir.0).unwrap();
+    let (owner, owner_token) = identity(&app, "test-0001").await;
+    let (admin, admin_token) = identity(&app, "test-admin").await;
+    let create = format!("csrf={owner_token}&action=create&kind=lost&fixture=example");
+    assert_eq!(request(&app, "POST", "/lost", &owner, &create).await.0, 303);
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/lost",
+            &owner,
+            &format!("csrf={owner_token}&action=resolve&id=4")
+        )
+        .await
+        .0,
+        403,
+    );
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/lost",
+            &admin,
+            &format!("csrf={admin_token}&action=resolve&id=4")
+        )
+        .await
+        .0,
+        303,
+    );
+    drop(app);
+    let app = roth_local::app_with_social_snapshot(&dir.0).unwrap();
+    let (owner, token) = identity(&app, "test-0001").await;
+    let html = request(&app, "GET", "/lost", &owner, "").await.2;
+    assert!(html.contains("Verloren · Erledigt"));
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/lost",
+            &owner,
+            &format!("csrf={token}&action=delete&id=4")
+        )
+        .await
+        .0,
+        403,
+    );
+}

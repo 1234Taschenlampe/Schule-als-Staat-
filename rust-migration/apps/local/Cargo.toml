@@ -12,5 +12,6 @@ roth-bank = { path = "../../crates/bank" }
 roth-attendance = { path = "../../crates/attendance" }
 roth-civics = { path = "../../crates/civics" }
 roth-vegas-web = { path = "../web" }
+roth-local-store = { path = "../../crates/local-store" }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

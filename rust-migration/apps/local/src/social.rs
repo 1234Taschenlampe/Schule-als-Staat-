@@ -1,4 +1,4 @@
-//! Isolated, process-local counterpart to the V5 portal posts and V6 lost property.
+//! Isolated counterpart to portal posts and lost property.
 use super::{App, actor, denied, fail, page};
 use axum::{
     Form, Router,
@@ -8,12 +8,13 @@ use axum::{
     routing::get,
 };
 use roth_bank::{Actor, Role};
-use serde::Deserialize;
-use std::fmt::Write as _;
+use roth_local_store::{FixtureState, FixtureStore, Snapshot, StoreError};
+use serde::{Deserialize, Serialize};
+use std::{fmt::Write as _, path::Path};
 
 const CAPACITY: usize = 300;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 enum Board {
     Bulletin,
     Blog,
@@ -38,7 +39,7 @@ impl Board {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 enum Kind {
     Published,
     Draft,
@@ -46,6 +47,8 @@ enum Kind {
     Found,
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Entry {
     id: u64,
     board: Board,
@@ -68,49 +71,157 @@ impl Entry {
     }
 }
 
-pub(super) struct Social {
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Entries {
     entries: Vec<Entry>,
     next: u64,
+}
+
+impl Entries {
+    fn seeded() -> Self {
+        Self {
+            next: 4,
+            entries: [Board::Bulletin, Board::Blog, Board::Lost]
+                .into_iter()
+                .enumerate()
+                .map(|(i, board)| {
+                    template(
+                        i as u64 + 1,
+                        board,
+                        0,
+                        if board == Board::Lost {
+                            Kind::Found
+                        } else {
+                            Kind::Published
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+fn template(id: u64, board: Board, author: u64, kind: Kind) -> Entry {
+    let (title, body, location) = match (board, author == 0) {
+        (Board::Bulletin, true) => (
+            "Test-Aushang",
+            "Willkommen zur synthetischen Projektwoche.",
+            "",
+        ),
+        (Board::Blog, true) => (
+            "Projektblog zum Ausprobieren",
+            "Hier stehen nur erfundene Beiträge.",
+            "",
+        ),
+        (Board::Lost, true) => (
+            "Test-Schlüsselanhänger",
+            "Ein erfundener Gegenstand. Bitte keine echten Kontaktdaten einstellen.",
+            "",
+        ),
+        (Board::Bulletin, false) => (
+            "Test-Aushang: Pflanzenbörse",
+            "Die fiktive Pflanzenbörse öffnet um zehn Uhr.",
+            "",
+        ),
+        (Board::Blog, false) => (
+            "Testbeitrag: Projekttagebuch",
+            "Heute hat das fiktive Team das Portal getestet.",
+            "",
+        ),
+        (Board::Lost, false) => (
+            "Testfund: Blauer Stift",
+            "Ein rein fiktiver Gegenstand für den Test.",
+            "Beispielraum",
+        ),
+    };
+    Entry {
+        id,
+        board,
+        author,
+        kind,
+        title: title.into(),
+        body: body.into(),
+        location: location.into(),
+        resolved: false,
+    }
+}
+
+impl FixtureState for Entries {
+    const KIND: &'static str = "social";
+    const VERSION: u32 = 1;
+
+    fn validate_fixture(&self) -> bool {
+        self.entries.len() <= CAPACITY
+            && self.next >= 4
+            && self.entries.windows(2).all(|pair| pair[0].id < pair[1].id)
+            && self.entries.iter().all(|e| {
+                let allowed = match (e.board, e.kind, e.id) {
+                    (Board::Bulletin, Kind::Published, 1)
+                    | (Board::Blog, Kind::Published, 2)
+                    | (Board::Lost, Kind::Found, 3) => e.author == 0,
+                    (Board::Lost, Kind::Found | Kind::Lost, 4..) => (1..=994).contains(&e.author),
+                    (Board::Bulletin | Board::Blog, Kind::Draft | Kind::Published, 4..) => {
+                        e.author == 993
+                    }
+                    _ => false,
+                };
+                let fixed = template(e.id, e.board, e.author, e.kind);
+                allowed
+                    && e.id < self.next
+                    && (!e.resolved || e.board == Board::Lost)
+                    && e.title == fixed.title
+                    && e.body == fixed.body
+                    && e.location == fixed.location
+            })
+    }
+}
+
+pub(super) struct Social {
+    state: Entries,
+    snapshot: Option<FixtureStore<Entries>>,
+    revision: Option<u64>,
 }
 
 impl Social {
     pub(super) fn seeded() -> Self {
         Self {
-            next: 4,
-            entries: [
-                (
-                    Board::Bulletin,
-                    Kind::Published,
-                    "Test-Aushang",
-                    "Willkommen zur synthetischen Projektwoche.",
-                ),
-                (
-                    Board::Blog,
-                    Kind::Published,
-                    "Projektblog zum Ausprobieren",
-                    "Hier stehen nur erfundene Beiträge.",
-                ),
-                (
-                    Board::Lost,
-                    Kind::Found,
-                    "Test-Schlüsselanhänger",
-                    "Ein erfundener Gegenstand. Bitte keine echten Kontaktdaten einstellen.",
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(i, (board, kind, title, body))| Entry {
-                id: i as u64 + 1,
-                author: 0,
-                board,
-                kind,
-                title: title.into(),
-                body: body.into(),
-                location: String::new(),
-                resolved: false,
-            })
-            .collect(),
+            state: Entries::seeded(),
+            snapshot: None,
+            revision: None,
         }
+    }
+
+    pub(super) fn persisted(dir: &Path) -> Result<Self, StoreError> {
+        let snapshot = FixtureStore::new(dir, 256 * 1024)?;
+        let (state, revision) = match snapshot.read()? {
+            Some(Snapshot { payload, revision }) => (payload, Some(revision)),
+            None => (Entries::seeded(), None),
+        };
+        Ok(Self {
+            state,
+            snapshot: Some(snapshot),
+            revision,
+        })
+    }
+
+    fn commit(&mut self, next: Entries) -> Result<(), StoreError> {
+        if let Some(snapshot) = &self.snapshot {
+            match snapshot.replace(self.revision, &next) {
+                Ok(revision) => self.revision = Some(revision),
+                Err(error @ StoreError::Durability(_)) => {
+                    // The replacement happened. Re-read rather than encouraging duplicate writes.
+                    if let Ok(Some(Snapshot { payload, revision })) = snapshot.read() {
+                        self.state = payload;
+                        self.revision = Some(revision);
+                    }
+                    return Err(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        self.state = next;
+        Ok(())
     }
 }
 
@@ -123,6 +234,7 @@ struct Change {
     title: Option<String>,
     body: Option<String>,
     location: Option<String>,
+    fixture: Option<String>,
 }
 
 pub(super) fn routes() -> Router<App> {
@@ -142,7 +254,17 @@ macro_rules! handlers {
             headers: HeaderMap,
             Form(form): Form<Change>,
         ) -> Response {
-            change_board(&app, &headers, Board::$board, form)
+            match tokio::task::spawn_blocking(move || {
+                change_board(&app, &headers, Board::$board, form)
+            })
+            .await
+            {
+                Ok(response) => response,
+                Err(_) => fail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Test-Speicher nicht verfügbar.",
+                ),
+            }
         }
     };
 }
@@ -187,25 +309,44 @@ fn render_board(app: &App, headers: &HeaderMap, board: Board) -> Response {
     let mut html = String::from(
         r#"<nav aria-label="Schulleben"><a href="/bulletin">Schwarzes Brett</a><a href="/blog">Projektblog</a><a href="/lost">Fundbüro</a></nav><p>Lokale Vorschau. Nur erfundene Inhalte, keine Namen oder Kontaktdaten.</p>"#,
     );
+    let durable = store.snapshot.is_some();
+    if durable {
+        html.push_str("<p>Testdatei aktiv. Nur der vorgegebene Beispieltext wird gespeichert.</p>");
+    }
     if board == Board::Lost || user.role == Role::Admin {
         html.push_str(&form_start(path, &session.csrf, "create"));
         let kind = if board == Board::Lost {
-            r#"<label for="entry-kind">Meldung</label><select id="entry-kind" name="kind"><option value="lost">Verloren</option><option value="found">Gefunden</option></select><label for="entry-location">Ort (optional)</label><input id="entry-location" name="location" maxlength="120">"#
+            r#"<label for="entry-kind">Meldung</label><select id="entry-kind" name="kind"><option value="lost">Verloren</option><option value="found">Gefunden</option></select>"#
         } else {
             r#"<label for="entry-kind">Sichtbarkeit</label><select id="entry-kind" name="kind"><option value="published">Veröffentlicht</option><option value="draft">Entwurf, nur Admin</option></select>"#
         };
-        let (max_title, max_body) = if board == Board::Lost {
-            (120, 1200)
+        html.push_str(kind);
+        if durable {
+            let fixed = template(4, board, user.account, Kind::Published);
+            let _ = write!(
+                html,
+                r#"<label for="entry-fixture">Beispiel</label><select id="entry-fixture" name="fixture"><option value="example">{}</option></select>"#,
+                escape(&fixed.title)
+            );
         } else {
-            (140, 4000)
-        };
-        let _ = write!(
-            html,
-            r#"{kind}<label for="entry-title">Titel</label><input id="entry-title" name="title" minlength="4" maxlength="{max_title}" required><label for="entry-body">Beschreibung</label><textarea id="entry-body" name="body" maxlength="{max_body}" required></textarea><button type="submit">Eintrag speichern</button></form>"#
-        );
+            if board == Board::Lost {
+                html.push_str(r#"<label for="entry-location">Ort (optional)</label><input id="entry-location" name="location" maxlength="120">"#);
+            }
+            let (max_title, max_body) = if board == Board::Lost {
+                (120, 1200)
+            } else {
+                (140, 4000)
+            };
+            let _ = write!(
+                html,
+                r#"<label for="entry-title">Titel</label><input id="entry-title" name="title" minlength="4" maxlength="{max_title}" required><label for="entry-body">Beschreibung</label><textarea id="entry-body" name="body" maxlength="{max_body}" required></textarea>"#
+            );
+        }
+        html.push_str(r#"<button type="submit">Eintrag speichern</button></form>"#);
     }
     html.push_str("<h2>Einträge</h2>");
     for e in store
+        .state
         .entries
         .iter()
         .rev()
@@ -241,6 +382,14 @@ fn render_board(app: &App, headers: &HeaderMap, board: Board) -> Response {
                 e.id
             );
         }
+        if user.role == Role::Admin && e.kind == Kind::Draft {
+            html.push_str(&form_start(path, &session.csrf, "publish"));
+            let _ = write!(
+                html,
+                r#"<input type="hidden" name="id" value="{}"><button type="submit">Entwurf veröffentlichen</button></form>"#,
+                e.id
+            );
+        }
         if user.role == Role::Admin && board == Board::Lost && !e.resolved {
             html.push_str(&form_start(path, &session.csrf, "resolve"));
             let _ = write!(
@@ -267,9 +416,10 @@ fn change_board(app: &App, headers: &HeaderMap, board: Board, form: Change) -> R
             "Test-Speicher nicht verfügbar.",
         );
     };
+    let mut next = store.state.clone();
     match form.action.as_str() {
         "create" => {
-            if store.entries.len() >= CAPACITY {
+            if next.entries.len() >= CAPACITY {
                 return fail(StatusCode::CONFLICT, "Test-Speicher ist voll.");
             }
             let Some(kind) = (match (board, form.kind.as_deref()) {
@@ -281,59 +431,93 @@ fn change_board(app: &App, headers: &HeaderMap, board: Board, form: Change) -> R
             }) else {
                 return fail(StatusCode::BAD_REQUEST, "Eintragsart ungültig.");
             };
-            let (max_title, min_body, max_body) = if board == Board::Lost {
-                (120, 5, 1200)
-            } else {
-                (140, 4, 4000)
-            };
-            let Some(title) = clean(form.title, 4, max_title) else {
-                return fail(StatusCode::BAD_REQUEST, "Titellänge ungültig.");
-            };
-            let Some(body) = clean(form.body, min_body, max_body) else {
-                return fail(StatusCode::BAD_REQUEST, "Beschreibungslänge ungültig.");
-            };
-            let Some(location) = clean(
-                Some(form.location.unwrap_or_default()),
-                0,
-                if board == Board::Lost { 120 } else { 0 },
-            ) else {
-                return fail(StatusCode::BAD_REQUEST, "Ort ungültig.");
-            };
-            let id = store.next;
-            let Some(next) = id.checked_add(1) else {
+            let id = next.next;
+            let Some(sequential) = id.checked_add(1) else {
                 return fail(StatusCode::CONFLICT, "Kein freier Test-Eintrag.");
             };
-            store.next = next;
-            store.entries.push(Entry {
-                id,
-                board,
-                author: user.account,
-                kind,
-                title,
-                body,
-                location,
-                resolved: false,
-            });
+            let entry = if store.snapshot.is_some() {
+                if form.fixture.as_deref() != Some("example")
+                    || form.title.is_some()
+                    || form.body.is_some()
+                    || form.location.is_some()
+                {
+                    return fail(
+                        StatusCode::BAD_REQUEST,
+                        "Nur der vorgegebene Beispieltext ist erlaubt.",
+                    );
+                }
+                template(id, board, user.account, kind)
+            } else {
+                let (max_title, min_body, max_body) = if board == Board::Lost {
+                    (120, 5, 1200)
+                } else {
+                    (140, 4, 4000)
+                };
+                let Some(title) = clean(form.title, 4, max_title) else {
+                    return fail(StatusCode::BAD_REQUEST, "Titellänge ungültig.");
+                };
+                let Some(body) = clean(form.body, min_body, max_body) else {
+                    return fail(StatusCode::BAD_REQUEST, "Beschreibungslänge ungültig.");
+                };
+                let Some(location) = clean(
+                    Some(form.location.unwrap_or_default()),
+                    0,
+                    if board == Board::Lost { 120 } else { 0 },
+                ) else {
+                    return fail(StatusCode::BAD_REQUEST, "Ort ungültig.");
+                };
+                Entry {
+                    id,
+                    board,
+                    author: user.account,
+                    kind,
+                    title,
+                    body,
+                    location,
+                    resolved: false,
+                }
+            };
+            next.next = sequential;
+            next.entries.push(entry);
         }
-        "delete" | "resolve" => {
-            let Some(pos) = store
+        "delete" | "resolve" | "publish" => {
+            let Some(pos) = next
                 .entries
                 .iter()
                 .position(|e| e.board == board && Some(e.id) == form.id)
             else {
                 return fail(StatusCode::NOT_FOUND, "Eintrag nicht gefunden.");
             };
-            if form.action == "resolve" && board == Board::Lost {
-                store.entries[pos].resolved = true;
-            } else if form.action == "delete" && store.entries[pos].removable(user) {
-                store.entries.remove(pos);
-            } else {
-                return denied();
+            match form.action.as_str() {
+                "resolve" if board == Board::Lost && user.role == Role::Admin => {
+                    next.entries[pos].resolved = true;
+                }
+                "delete" if next.entries[pos].removable(user) => {
+                    next.entries.remove(pos);
+                }
+                "publish" if next.entries[pos].kind == Kind::Draft && user.role == Role::Admin => {
+                    next.entries[pos].kind = Kind::Published;
+                }
+                _ => return denied(),
             }
         }
         _ => return fail(StatusCode::BAD_REQUEST, "Unbekannte Aktion."),
     }
-    Redirect::to(board.path()).into_response()
+    match store.commit(next) {
+        Ok(()) => Redirect::to(board.path()).into_response(),
+        Err(StoreError::Conflict) => fail(
+            StatusCode::CONFLICT,
+            "Testdatei wurde geändert. Starte die lokale Vorschau neu.",
+        ),
+        Err(StoreError::Durability(_)) => fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Testdatei ersetzt, Dauerhaftigkeit nicht bestätigt. Bitte erst die Übersicht neu laden.",
+        ),
+        Err(_) => fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Testdatei konnte nicht gespeichert werden.",
+        ),
+    }
 }
 
 fn clean(value: Option<String>, min: usize, max: usize) -> Option<String> {

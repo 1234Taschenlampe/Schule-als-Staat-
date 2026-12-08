@@ -5,7 +5,9 @@ Rust-HTTP-Anwendung nur auf IPv4-Loopback. Das vorhandene Portal, seine
 Rollenzuweisungen, Konten, Guthaben, QR-Codes, Supabase und die Android-App bleiben
 unverändert. Kein Code hier liest produktive Daten. Die Vorschau startet jedes
 Mal mit ausschließlich synthetischen Konten, Buchungen und Fehlermeldungen; sie
-veröffentlicht nichts und ein Neustart verwirft alle Vorschauänderungen.
+veröffentlicht nichts. Standardmäßig verwirft ein Neustart alle Änderungen.
+Nur für vorgegebene soziale Testeinträge ist unten optional ein lokaler
+Speichermodus beschrieben.
 
 ## Lokal starten
 1. Rust stable, getestet mit **1.100.1**; keine Konten, Tokens oder Datenbank nötig.
@@ -20,7 +22,8 @@ veröffentlicht nichts und ein Neustart verwirft alle Vorschauänderungen.
    Browserprofil beim Bürger unter **Bezahlen** eintragen, Betrag und Empfänger
    prüfen und erst dann bestätigen. Der angezeigte QR-Code kodiert denselben
    lokalen Testwert. Als Admin kann man im Bereich **Verwaltung** die
-   Belegnummer zurückbuchen und Test-Fehlermeldungen lesen.
+   Belegnummer zurückbuchen, Test-Fehlermeldungen bearbeiten und Testkonten
+   durchsuchen. Die Kontenübersicht kann keine Rechte ändern.
 6. Unter **Anwesenheit** öffnet der Operator eine Testliste. Der Bürger erstellt
    seinen zwei Minuten gültigen Testcode, der Operator erfasst ihn per
    manueller Eingabe. Unter **Abstimmungen** öffnet und schließt der Admin eine
@@ -31,7 +34,23 @@ veröffentlicht nichts und ein Neustart verwirft alle Vorschauänderungen.
    Wie alle Vorschau-Buchungen gehen diese Belege beim Neustart verloren.
 8. **Bereiche** enthält die lokale Suche, Raumdaten, Shop-/Terminbeispiele
    sowie Schwarzes Brett, Blog und Fundbüro. Inhalte/Buchungen hier nicht
-   mit der offiziellen Live-Seite verwechseln.
+   mit der offiziellen Live-Seite verwechseln. Admin kann Shop- und
+   Veranstaltungslisten bearbeiten; An- und Abmeldung für Testveranstaltungen
+   ist pro Testkonto getrennt.
+9. **Bereiche → Arbeitszeit**: Test-Arbeitsausweis des Bürgers anzeigen,
+   als Operator seinen QR-Inhalt eingeben, als Admin die Testuhr um fünf
+   Stunden vorstellen und als Operator denselben Code zum Beenden eingeben.
+   Der Bürger sieht fünf getrennte Tageswerte. Die Testuhr ändert weder
+   Anwesenheit noch Wallet; echter Ausweis oder echte Kamera sind nicht angebunden.
+
+### Optional: vorgegebene soziale Testeinträge behalten
+Setze `ROTH_SOCIAL_SNAPSHOT_DIR` vor dem Start auf einen absoluten Pfad zu
+einem bestehenden, nur für diese Vorschau bestimmten Verzeichnis. Verwende
+nur einen lokalen Prozess pro Verzeichnis. Die Datei enthält ausschließlich
+vorgegebene soziale Testeinträge und deren Zustände. Freitext, Sitzungen,
+Zugangsdaten, Geldbuchungen, Arbeitszeiten und Veranstaltungsanmeldungen
+werden nicht gespeichert. Das Dateiformat ist nicht verschlüsselt; hier nie
+echte Daten ablegen. Ein Lese-/Schreibfehler wird nicht als Erfolg behandelt.
 
 ## Abnahme reproduzieren
 ```sh
@@ -46,6 +65,7 @@ cargo build --locked --release --target wasm32-unknown-unknown -p roth-edge -p r
 Der Browser-Test und dessen optionale Abhängigkeiten stehen unter
 [`apps/web/README.md`](apps/web/README.md). Der Lasttest erfordert Python 3 und
 den laufenden lokalen Server: `python3 scripts/load_loopback.py --port 8080`.
+Für einen echten Neustarttest: `python3 scripts/check_social_restart.py /pfad/zu/roth-local`.
 Er akzeptiert keine Remote-URL und erwartet eine spezifische Vorschau-Kennung.
 
 Der Worker verwendet `workers-rs` und bietet aktuell ausschließlich

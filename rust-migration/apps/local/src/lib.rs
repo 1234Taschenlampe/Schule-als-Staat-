@@ -17,8 +17,10 @@ use std::{
 };
 use uuid::Uuid;
 
+mod admin;
 mod civic;
 mod directory;
+mod hours;
 mod social;
 
 const TTL: u64 = 3600;
@@ -33,10 +35,17 @@ struct Session {
     expires: u64,
     confirmation: Option<(String, String)>,
 }
+struct Report {
+    id: u64,
+    title: String,
+    description: String,
+    status: &'static str,
+}
+
 #[derive(Default)]
 struct Memory {
     sessions: HashMap<String, Session>,
-    reports: Vec<(u64, String, String)>,
+    reports: Vec<Report>,
     failed_logins: Vec<u64>,
 }
 #[derive(Clone)]
@@ -45,6 +54,8 @@ struct App {
     bank: Arc<Bank>,
     attendance: Arc<roth_attendance::Attendance>,
     civics: Arc<roth_civics::Civics>,
+    hours: Arc<Mutex<hours::Hours>>,
+    catalog: Arc<Mutex<directory::Catalog>>,
     social: Arc<Mutex<social::Social>>,
 }
 #[derive(Deserialize)]
@@ -62,6 +73,17 @@ struct Input {
 }
 
 pub fn app() -> Router {
+    app_with_social(social::Social::seeded())
+}
+
+/// Open an isolated snapshot of predefined synthetic social entries.
+pub fn app_with_social_snapshot(
+    directory: &std::path::Path,
+) -> Result<Router, roth_local_store::StoreError> {
+    Ok(app_with_social(social::Social::persisted(directory)?))
+}
+
+fn app_with_social(social: social::Social) -> Router {
     let bank = Bank::new((1..=994).map(|id| (id, if id <= 991 { 1_000 } else { 0 })))
         .expect("valid synthetic opening balances");
     Router::new()
@@ -88,6 +110,7 @@ pub fn app() -> Router {
         .route("/refund", post(refund))
         .route("/report", get(report_view).post(report))
         .route("/admin", get(admin))
+        .route("/admin/reports/status", post(report_status))
         .route(
             "/attendance",
             get(civic::attendance_view).post(civic::attendance_action),
@@ -95,9 +118,14 @@ pub fn app() -> Router {
         .route("/votes", get(civic::vote_view).post(civic::vote_action))
         .route("/areas", get(directory::areas))
         .route("/map", get(directory::map))
-        .route("/shops", get(directory::shops))
-        .route("/events", get(directory::events))
+        .route("/shops", get(directory::shops).post(directory::shop_action))
+        .route(
+            "/events",
+            get(directory::events).post(directory::event_action),
+        )
+        .route("/hours", get(hours::view).post(hours::action))
         .merge(social::routes())
+        .merge(admin::routes())
         .layer(DefaultBodyLimit::max(8_192))
         .layer(axum::middleware::from_fn(local_headers))
         .with_state(App {
@@ -105,7 +133,9 @@ pub fn app() -> Router {
             bank: Arc::new(bank),
             attendance: Arc::new(civic::attendance_seed()),
             civics: Arc::new(civic::voting_seed()),
-            social: Arc::new(Mutex::new(social::Social::seeded())),
+            hours: Arc::new(Mutex::new(hours::Hours::seeded())),
+            catalog: Arc::new(Mutex::new(directory::Catalog::seeded())),
+            social: Arc::new(Mutex::new(social)),
         })
 }
 
@@ -530,7 +560,7 @@ async fn report_view(State(app): State<App>, headers: HeaderMap) -> Response {
     page(web::report(&s.csrf, None))
 }
 async fn report(State(app): State<App>, headers: HeaderMap, Form(input): Form<Input>) -> Response {
-    let Some((_, s, a)) = actor(&app, &headers, Some(&input.csrf)) else {
+    let Some((_, s, _)) = actor(&app, &headers, Some(&input.csrf)) else {
         return denied();
     };
     let title = input.title.unwrap_or_default().trim().to_owned();
@@ -549,10 +579,16 @@ async fn report(State(app): State<App>, headers: HeaderMap, Form(input): Form<In
             "Lokaler Testspeicher voll.",
         );
     }
-    memory.reports.push((a.account, title, description));
+    let id = memory.reports.len() as u64 + 1;
+    memory.reports.push(Report {
+        id,
+        title,
+        description,
+        status: "new",
+    });
     page(web::report(
         &s.csrf,
-        Some("Testmeldung in dieser laufenden lokalen Sitzung gespeichert."),
+        Some("Testmeldung in dieser laufenden lokalen Vorschau gespeichert."),
     ))
 }
 
@@ -563,13 +599,52 @@ async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
     if a.role != Role::Admin {
         return denied();
     }
-    let memory = app.memory.lock().unwrap();
+    report_admin_page(&app.memory.lock().unwrap(), &s, None)
+}
+
+fn report_admin_page(memory: &Memory, session: &Session, status: Option<&str>) -> Response {
     let reports = memory
         .reports
         .iter()
         .rev()
         .take(100)
-        .map(|(_, title, description)| (title.clone(), description.clone()))
+        .map(|report| web::ReportRow {
+            id: report.id,
+            status: report.status,
+            title: &report.title,
+            description: &report.description,
+        })
         .collect::<Vec<_>>();
-    page(web::administrative(&s.csrf, &reports, None))
+    page(web::administrative(&session.csrf, &reports, status))
+}
+
+#[derive(Deserialize)]
+struct ReportStatusInput {
+    csrf: String,
+    id: u64,
+    status: String,
+}
+
+async fn report_status(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(input): Form<ReportStatusInput>,
+) -> Response {
+    let Some((_, s, _)) =
+        actor(&app, &headers, Some(&input.csrf)).filter(|(_, _, a)| a.role == Role::Admin)
+    else {
+        return denied();
+    };
+    let Some((status, _)) = web::REPORT_STATES
+        .into_iter()
+        .find(|(code, _)| *code == input.status)
+    else {
+        return fail(StatusCode::BAD_REQUEST, "Unbekannter Meldungsstatus.");
+    };
+    let mut memory = app.memory.lock().unwrap();
+    let Some(report) = memory.reports.iter_mut().find(|r| r.id == input.id) else {
+        return fail(StatusCode::NOT_FOUND, "Meldung nicht gefunden.");
+    };
+    report.status = status;
+    report_admin_page(&memory, &s, Some("Test-Meldungsstatus gespeichert."))
 }

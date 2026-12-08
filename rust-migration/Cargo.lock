@@ -730,6 +730,7 @@ dependencies = [
  "roth-attendance",
  "roth-bank",
  "roth-civics",
+ "roth-local-store",
  "roth-vegas-web",
  "serde",
  "tokio",

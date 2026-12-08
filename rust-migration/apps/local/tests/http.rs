@@ -90,7 +90,7 @@ async fn visit_only_for_logged_in_users_and_separate_ids() {
 async fn feedback_is_visible_only_to_admin_and_rendered_as_text() {
     let app = roth_local::app();
     let (member, csrf) = session(&app, "test-0002").await;
-    let (admin, _) = session(&app, "test-admin").await;
+    let (admin, admin_csrf) = session(&app, "test-admin").await;
     assert_eq!(call(&app, "GET", "/admin", &member, "").await.0, 403);
     let (status, _, _) = call(
         &app,
@@ -105,6 +105,27 @@ async fn feedback_is_visible_only_to_admin_and_rendered_as_text() {
     assert_eq!(status, 200);
     assert!(page.contains("&lt;Beispiel&gt;") && page.contains("Nur synthetisch"));
     assert!(!page.contains("<Beispiel>"));
+    let endpoint = "/admin/reports/status";
+    let resolved = "id=1&status=resolved";
+    for (cookie, token, expected) in [
+        (&member, csrf.as_str(), 403),
+        (&admin, "incorrect", 403),
+        (&admin, admin_csrf.as_str(), 200),
+    ] {
+        let response = call(
+            &app,
+            "POST",
+            endpoint,
+            cookie,
+            &format!("csrf={token}&{resolved}"),
+        )
+        .await;
+        assert_eq!(response.0, expected);
+    }
+    let unknown = format!("csrf={admin_csrf}&id=1&status=other");
+    assert_eq!(call(&app, "POST", endpoint, &admin, &unknown).await.0, 400);
+    let response = call(&app, "GET", "/admin", &admin, "").await;
+    assert!(response.2.contains(r#"value="resolved" selected"#));
 }
 
 #[tokio::test]

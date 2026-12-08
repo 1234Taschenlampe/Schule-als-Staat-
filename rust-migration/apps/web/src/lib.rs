@@ -332,22 +332,59 @@ pub fn report(csrf: &str, status: Option<&str>) -> String {
     )
 }
 
-pub fn administrative(csrf: &str, reports: &[(String, String)], status: Option<&str>) -> String {
+pub const REPORT_STATES: [(&str, &str); 6] = [
+    ("new", "Neu"),
+    ("reviewing", "Wird geprüft"),
+    ("confirmed", "Bestätigt"),
+    ("in_progress", "In Bearbeitung"),
+    ("resolved", "Gelöst"),
+    ("rejected", "Abgelehnt"),
+];
+
+pub struct ReportRow<'a> {
+    pub id: u64,
+    pub status: &'a str,
+    pub title: &'a str,
+    pub description: &'a str,
+}
+
+pub fn administrative(csrf: &str, reports: &[ReportRow<'_>], status: Option<&str>) -> String {
     let mut list = String::new();
     if reports.is_empty() {
         list.push_str("<p>Keine Meldungen vorhanden.</p>");
-    } else {
-        list.push_str(r#"<dl class="details">"#);
-        for (title, description) in reports {
+    }
+    for report in reports {
+        let id = report.id;
+        let mut options = String::new();
+        for (code, label) in REPORT_STATES {
+            let selected = if report.status == code {
+                " selected"
+            } else {
+                ""
+            };
             write!(
-                list,
-                "<div><dt>{}</dt><dd>{}</dd></div>",
-                escaped(title),
-                escaped(description)
+                options,
+                r#"<option value="{code}"{selected}>{label}</option>"#
             )
-            .expect("String writing");
+            .unwrap();
         }
-        list.push_str("</dl>");
+        let status_form = form(
+            "/admin/reports/status",
+            csrf,
+            &format!(
+                r#"<input type="hidden" name="id" value="{id}">
+<label for="status-{id}">Status für Meldung {id}</label>
+<select id="status-{id}" name="status">{options}</select>
+<button type="submit">Status speichern</button>"#
+            ),
+        );
+        write!(
+            list,
+            "<section><h3>{}</h3><p>{}</p>{status_form}</section>",
+            escaped(report.title),
+            escaped(report.description)
+        )
+        .expect("String writing");
     }
     let refund = form(
         "/refund",
@@ -361,7 +398,7 @@ pub fn administrative(csrf: &str, reports: &[(String, String)], status: Option<&
         "Verwaltung",
         "",
         &format!(
-            r#"{}<h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
+            r#"{}<p><a href="/admin/accounts">Testkonten ansehen</a></p><h2>Fehlermeldungen</h2>{list}<h2>Rückbuchung</h2>{refund}"#,
             message(status, false)
         ),
         true,
@@ -453,6 +490,15 @@ fn token_qr(token: &str) -> Option<String> {
     encoded_qr(token, "QR-Code mit dem Zahlungscode der Testumgebung")
 }
 
+/// Encode the synthetic work code, never a real school or payment identifier.
+pub fn work_qr(token: &str) -> Option<String> {
+    let id = token.strip_prefix("SAS-TEST-WORK:")?;
+    if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return None;
+    }
+    encoded_qr(token, "QR-Code des Test-Arbeitsausweises")
+}
+
 fn encoded_qr(token: &str, label: &'static str) -> Option<String> {
     use qrcode::{Color, QrCode};
 
@@ -480,7 +526,14 @@ fn encoded_qr(token: &str, label: &'static str) -> Option<String> {
 pub fn payment_token(_csrf: &str, token: &str, amount_minor: i64) -> String {
     let summary = details(&[("Zahlungscode", token), ("Betrag", &amount(amount_minor))]);
     let qr = token_qr(token).unwrap_or_default();
-    page("Zahlungscode", "/pay", &format!("{summary}{qr}<p>Mit dem Code kann der Zahlende die Zahlungsdaten vor dem Bestätigen prüfen.</p><p class=\"help\">Die Vorschau kodiert nur den Test-Zahlungscode, keinen produktiven Zahlungslink. Du kannst den Code auch manuell eingeben.</p>"), true)
+    page(
+        "Zahlungscode",
+        "/pay",
+        &format!(
+            "{summary}{qr}<p>Mit dem Code kann der Zahlende die Zahlungsdaten vor dem Bestätigen prüfen.</p><p class=\"help\">Die Vorschau kodiert nur den Test-Zahlungscode, keinen produktiven Zahlungslink. Du kannst den Code auch manuell eingeben.</p>"
+        ),
+        true,
+    )
 }
 
 #[cfg(test)]
@@ -541,7 +594,12 @@ mod tests {
     fn administrative_report_text_is_escaped_and_refund_is_post() {
         let doc = administrative(
             "csrf",
-            &[("<&>".into(), "test & kontrollieren".into())],
+            &[ReportRow {
+                id: 1,
+                status: "new",
+                title: "<&>",
+                description: "test & kontrollieren",
+            }],
             None,
         );
         assert!(doc.contains("&lt;&amp;&gt;"));
