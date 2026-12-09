@@ -31,8 +31,12 @@ test("Die redaktionellen UI-Standards werden eingehalten", () => {
 
 test("Anmeldeseite hat eine klare Überschriftenhierarchie", () => {
   const app = readFileSync("app.js", "utf8");
-  assert.match(app, /class="welcome-hero">Das Schulportal\.<\/div>/);
-  assert.doesNotMatch(app, /class="welcome-hero">Schule als Staat\.<\/div>/);
+  const login = app.match(/function login\(\)\s*\{([\s\S]*?)\n  \}/)?.[1];
+  assert.ok(login, "Anmeldeansicht muss vorhanden sein");
+  assert.match(login, /class="welcome-hero">Roth Vegas<span>\.<\/span><\/div>/);
+  assert.match(login, /header\("DEIN ZUGANG","Anmelden",/);
+  assert.match(app, /function header\(section,title,text\)[^\n]*<h1>'\+title\+'<\/h1>/);
+  assert.doesNotMatch(login, /<h[1-6]\b/);
 });
 
 test("Die Druckkarte nennt Maße als Sollwerte", () => {

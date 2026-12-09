@@ -40,7 +40,13 @@ test("official worker publishes notice with conservative headers", () => {
   assert.match(build, /'Referrer-Policy':'no-referrer'/);
   assert.match(build, /path==='\/datenschutz\.html'/);
 });
-test("own name is read via gated database function, not the local profile alias", () => {
-  assert.match(read("app.js"), /rpc\('my_secure_school_name'/);
-  assert.match(read("features.js"), /name=ctx\.profile\.display_name\|\|c\?\.display_name/);
+test("the browser uses the project account label without requesting a private school name", () => {
+  const app = read("app.js"), features = read("features.js");
+  assert.doesNotMatch(app + features, /my_secure_school_name/);
+  assert.match(app, /from\("profiles"\)\.select\("id,role,vote_eligible,school_verified_at"\)\.eq\("id",id\)/);
+  assert.match(app, /state\.profile\.display_name\s*=\s*alias\.value/);
+  assert.match(features, /function cardAccountLabel\(\)\s*\{return ctx\.profile\.display_name\|\|"Projektkonto";\}/);
+  assert.match(features, /name=cardAccountLabel\(\)/);
+  assert.match(features, /from\('student_cards'\)\.select\('design'\)\.eq\('user_id',u\)/);
+  assert.doesNotMatch(features, /from\('student_cards'\)\.select\([^)]*(?:\*|display_name|class_label)/);
 });

@@ -23,7 +23,7 @@ test("UI source has no manual refresh buttons or fake live status",()=>{
 });
 test("mobile stylesheet comes after feature CSS and is bundled",()=>{
  assert.match(html,/viewport-fit=cover/);
- assert.ok(html.lastIndexOf('href="./mobile-ui.css"')>html.lastIndexOf('href="./tutorial.css"'));
+ assert.ok(html.lastIndexOf('href="./mobile-ui.css')>html.lastIndexOf('href="./tutorial.css'));
  assert.match(build,/"mobile-ui\.css"/);
  assert.match(css,/@media \(max-width: 780px\)/);
  assert.match(css,/env\(safe-area-inset-bottom\)/);
@@ -42,25 +42,23 @@ async function withBrowser(callback){
    }catch{res.writeHead(404);res.end();}
  });
  await new Promise(done=>server.listen(0,"127.0.0.1",done));
- const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||process.env.CHROMIUM_PATH,args:["--no-sandbox"]});
  try{return await callback(browser,"http://127.0.0.1:"+server.address().port);}
  finally{await browser.close();await new Promise(done=>server.close(done));}
 }
-async function openPage(browser,origin,width,loggedIn){
+async function openPage(browser,origin,width,loggedIn,options={}){
  const context=await browser.newContext({viewport:{width,height:812},deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:"light"});
  const page=await context.newPage();
  const errors=[];
  page.on("pageerror",error=>errors.push(String(error)));
  await page.addInitScript(value=>{window.__mockLoggedIn=value;},loggedIn);
- await page.route("https://cdn.jsdelivr.net/**",route=>{
-   if(route.request().url().includes("supabase.min.js"))
-     return route.fulfill({status:200,contentType:"application/javascript",body:mockSdk});
-   return route.fulfill({status:200,contentType:"application/javascript",body:""});
- });
- await page.goto(origin,{waitUntil:"domcontentloaded",timeout:20000});
+ await page.addInitScript({content:options.sdk||mockSdk});
+ if(options.qr)await page.addInitScript({content:options.qr});
+ await page.route("https://**/*",route=>route.abort());
+ await page.goto(origin+(options.path||""),{waitUntil:"domcontentloaded",timeout:20000});
  if(loggedIn){
    await page.locator(".bottom-nav").waitFor({state:"visible",timeout:15000});
-   await page.locator(".dashboard-intro h1").waitFor({state:"visible",timeout:15000});
+   if(!options.path)await page.locator(".dashboard-intro h1").waitFor({state:"visible",timeout:15000});
  }else await page.locator("#password-login-form").waitFor({state:"visible",timeout:15000});
  return {context,page,errors};
 }
@@ -136,6 +134,169 @@ test("WCAG automated accessibility checks on login, dashboard and module navigat
      await page.locator(".page-heading h1").waitFor({state:"visible",timeout:9000});
      await audit("account settings");
    }
+   assert.deepEqual(errors,[]);
+   await context.close();
+  }
+ });
+});
+
+test("cashier finds payment from mobile nav, enters comma amount and shares a confirmed QR request",async()=>{
+ const id="b69c1b4e-2d60-4c96-a952-ca3fa643f101";
+ const sdk='('+function(requestId){
+  const user={id:"72a34a2a-33bc-473a-8322-c827401f51e1",app_metadata:{}};
+  const calls=window.__paymentCalls=[];
+  let created;
+  const ok=data=>({data,error:null});
+  const auth={getSession:async()=>ok({session:{user}}),onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}};}};
+  function from(table){
+   let filter;
+   const q={select(){return q;},eq(key,value){filter=[key,value];return q;},order(){return q;},limit(){return q;},
+    single(){return Promise.resolve(table==="profiles"?ok({id:user.id,display_name:"Test Kasse",role:"cashier"}):
+     table==="wallets"?ok({balance_cents:12345}):
+     table==="payment_requests"&&filter?.[1]===requestId?ok(created):ok(null));},
+    then(resolve,reject){return Promise.resolve(ok([])).then(resolve,reject);}};
+   return q;
+  }
+  async function rpc(name,params){
+   calls.push({name,params});
+   if(name==="my_school_roles")return ok({operator:false,jobs:[]});
+   if(name==="create_payment_request"){
+    created={id:requestId,status:"pending",amount_cents:params.p_amount_cents,note:params.p_note,expires_at:"2099-12-03T11:00:00Z"};
+    return ok(requestId);
+   }
+   if(name==="lookup_payment_request")return ok({id:requestId,amount_cents:325,note:"Schulbuffet",cashier_name:"SAS-902002"});
+   if(name==="settle_payment_request")return ok({status:"paid"});
+   return ok(null);
+  }
+  window.supabase={createClient:()=>({auth,from,rpc})};
+ }.toString()+')('+JSON.stringify(id)+');';
+ const qr="window.QRCode=function(node, options){const mark=document.createElement('span');mark.dataset.encoded=options.text;node.append(mark);};";
+ await withBrowser(async(browser,origin)=>{
+  const {context,page,errors}=await openPage(browser,origin,390,true,{sdk,qr});
+  try{
+   await page.locator('.bottom-nav [data-nav="pay"]').click();
+   await page.getByRole("button",{name:"QR erstellen"}).click();
+   assert.equal(await page.locator('.bottom-nav [data-nav="pay"]').getAttribute("aria-current"),"location");
+   await page.locator("#req-amount").fill("3,255");
+   await page.getByRole("button",{name:"Zahlungs-QR erstellen"}).click();
+   assert.match(await page.locator("#toast-root").innerText(),/höchstens zwei Nachkommastellen/);
+   await page.locator("#req-amount").fill("3,25");
+   await page.locator("#req-note").fill(" Schulbuffet ");
+   await page.getByRole("button",{name:"Zahlungs-QR erstellen"}).click();
+   await page.locator("#active-payment").waitFor();
+   const shared=await page.locator("#active-pay-link").inputValue();
+   assert.equal(shared,origin+"/?pay="+id);
+   assert.equal(await page.locator("#qr-output [data-encoded]").getAttribute("data-encoded"),shared);
+   assert.match(await page.locator("#active-payment").innerText(),/Wartet auf Bestätigung[\s\S]*3,25/);
+   const writes=await page.evaluate(()=>window.__paymentCalls.filter(c=>c.name==="create_payment_request"));
+   assert.deepEqual(writes,[{name:"create_payment_request",params:{p_amount_cents:325,p_note:"Schulbuffet"}}]);
+   await page.locator('.bottom-nav [data-nav="pay"]').click();
+   await page.locator("#code").fill(shared);
+   await page.getByRole("button",{name:"Zahlung öffnen"}).click();
+   await page.locator("#payment-invoice").waitFor();
+   assert.match(await page.locator("#payment-invoice").innerText(),/3,25[\s\S]*SAS-902002/);
+   assert.equal(await page.evaluate(()=>window.__paymentCalls.some(c=>c.name==="settle_payment_request")),false);
+   await page.getByRole("button",{name:"Zahlung verbindlich bestätigen"}).click();
+   await page.getByRole("heading",{name:"Mein Guthaben",exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>window.__paymentCalls.filter(c=>c.name==="settle_payment_request").length),1);
+   assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+  const preview=await openPage(browser,origin,375,true,{path:"/?pay="+id});
+  try{
+   await preview.page.getByText("Zahlungen sind in der Projektvorschau noch nicht freigeschaltet.").waitFor();
+   assert.equal(await preview.page.locator("#payment-invoice").count(),0);
+   assert.equal(await preview.page.getByRole("button",{name:"QR erstellen"}).count(),0);
+  }finally{await preview.context.close();}
+ });
+});
+
+test("operator dock fills the available width with five visible, evenly sized tabs",async()=>{
+ const sdk=mockSdk.replace("operator:false","operator:true");
+ await withBrowser(async(browser,origin)=>{
+  const {context,page}=await openPage(browser,origin,390,true,{sdk});
+  try{
+   const dock=page.locator(".bottom-nav");
+   const tabs=dock.getByRole("button");
+   assert.deepEqual(await tabs.allTextContents(),["Start","Bereiche","Bezahlen","Ausweis","Profil"]);
+   const rects=await tabs.evaluateAll(items=>items.map(b=>b.getBoundingClientRect().toJSON()));
+   assert.equal(rects.length,5);
+   for(const rect of rects)assert.ok(rect.width>=60&&rect.height>=44);
+   assert.ok(Math.max(...rects.map(r=>r.width))-Math.min(...rects.map(r=>r.width))<1);
+   const whole=await dock.boundingBox();
+   assert.ok(rects[0].x-whole.x<=10&&whole.x+whole.width-rects[4].right<=10);
+   await dock.getByRole("button",{name:"Bezahlen"}).click();
+   await page.getByRole("heading",{name:"Bezahlen",exact:true}).waitFor();
+   assert.equal(await dock.getByRole("button",{name:"Bezahlen"}).getAttribute("aria-current"),"page");
+  }finally{await context.close();}
+ });
+});
+
+test("Roth Vegas card preserves the existing QR payload and fits phone and desktop layouts",async()=>{
+ const code="SAS-DEMO-00000000";
+ const sdk=mockSdk
+  .replace('function query(table){','let cardDesign;function query(table){let columns,owner,operation,payload;')
+  .replace('select(){return q},eq(){return q}',`select(value){columns=value;return q},eq(column,value){if(column==="user_id")owner=value;return q},
+   update(value){operation="update";payload=value;return q},insert(value){operation="insert";payload=value;return q}`)
+  .replace('role:"member"','role:window.__cardTestRole')
+  .replace('then(resolve,reject){return',`then(resolve,reject){
+   if(table==="student_cards"){
+    if(operation){
+      if((operation==="update"&&(!cardDesign||owner!==identity.id||"display_name" in payload||"class_label" in payload))
+        ||(operation==="insert"&&(cardDesign||payload.user_id!==identity.id||payload.display_name!=="SAS-123456"||"class_label" in payload)))
+       return Promise.resolve({error:{message:"Invalid card write"}}).then(resolve,reject);
+      cardDesign=payload.design;
+      return Promise.resolve({data:null,error:null}).then(resolve,reject);
+    }
+    if(columns!=="design"||owner!==identity.id)
+     return Promise.resolve({error:{code:"42501",message:"permission denied for table student_cards"}}).then(resolve,reject);
+    if(cardDesign===undefined&&window.__cardTestRole==="admin")cardDesign="classic";
+    return Promise.resolve({data:cardDesign?[{design:cardDesign}]:[],error:null}).then(resolve,reject);
+   }
+   return`)
+  .replace('beispiel@example.test','0000000000@accounts.schule-als-staat.invalid')
+  .replace('jobs:[]}:[],error:null','jobs:[]}:name==="my_short_login_id"?"SAS-123456":name==="my_student_card_code"?'+JSON.stringify(code)+':[],error:null');
+ // The browser test needs only the generator boundary; screenshots may use the real library.
+ const qr=process.env.ROTVEGAS_CARD_SNAPSHOT
+  ? readFileSync(resolve(root,"node_modules/qrcodejs/qrcode.js"),"utf8")+
+    ';const originalQRCode=window.QRCode;window.QRCode=function(el,opts){window.__cardPayload=opts.text;return new originalQRCode(el,opts);};window.QRCode.CorrectLevel=originalQRCode.CorrectLevel;'
+  : 'window.QRCode=function(el,opts){window.__cardPayload=opts.text;const canvas=document.createElement("canvas");canvas.width=opts.width;canvas.height=opts.height;el.append(canvas);};';
+ await withBrowser(async(browser,origin)=>{
+  for(const width of [320,390,780,1280]){
+   const context=await browser.newContext({viewport:{width,height:900},isMobile:width<781,hasTouch:width<781});
+   const page=await context.newPage();
+   const errors=[];
+   page.on("pageerror",error=>errors.push(String(error)));
+   await page.addInitScript(role=>{window.__mockLoggedIn=true;window.__cardTestRole=role;},width===390||width===1280?"admin":"member");
+   await page.addInitScript({content:sdk});
+   await page.addInitScript({content:qr});
+   await page.route("https://**/*",route=>route.abort());
+   await page.goto(origin);
+   await page.locator('[data-nav="idcard"]:visible').first().click();
+   const card=page.locator(".rot-id");
+   await card.locator("canvas").waitFor({state:"attached"});
+   assert.match(await page.title(),/Schülerausweis · Roth Vegas/);
+   assert.equal(await page.evaluate(()=>window.__cardPayload),code);
+   assert.match(await card.innerText(),/Roth Vegas[\s\S]*SAS-123456[\s\S]*12.–16.07.2027/);
+   assert.equal(await page.locator('input[name="display_name"],input[name="class_label"]').count(),0);
+   await page.locator('select[name="design"]').selectOption("blue");
+   await page.getByRole("button",{name:"Design speichern"}).click();
+   await page.locator(".rot-id.sas-id-blue canvas").waitFor({state:"attached"});
+   await page.getByRole("status").filter({hasText:"Änderung erfolgreich gespeichert."}).waitFor();
+   const metrics=await card.evaluate(el=>{
+    const bounds=el.getBoundingClientRect();
+    const ident=el.querySelector(".rot-id-identity").getBoundingClientRect();
+    const qr=el.querySelector(".sas-id-inline-qr"),qrBounds=qr.getBoundingClientRect();
+    return {cardWidth:bounds.width, identRight:ident.right, qrLeft:qrBounds.left, qrRight:qrBounds.right,
+     cardRight:bounds.right,padding:parseFloat(getComputedStyle(qr).paddingLeft),
+     overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth};
+   });
+   assert.ok(metrics.identRight<metrics.qrLeft&&metrics.qrRight<metrics.cardRight&&metrics.padding>=9&&metrics.overflow<=1,JSON.stringify(metrics));
+   if(width===390&&process.env.ROTVEGAS_CARD_SNAPSHOT)
+    await card.screenshot({path:process.env.ROTVEGAS_CARD_SNAPSHOT,animations:"disabled",scale:"css"});
+   await page.getByRole("button",{name:"Design-Galerie"}).click();
+   await page.locator(".sas-design-tile .rot-id").first().waitFor();
+   assert.equal(await page.locator(".sas-design-tile .rot-id").count(),5);
+   assert.equal(await page.locator("#sas-permanent-card-qr").count(),0);
    assert.deepEqual(errors,[]);
    await context.close();
   }
