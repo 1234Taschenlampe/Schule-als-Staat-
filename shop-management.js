@@ -1,5 +1,6 @@
 (function(){"use strict";
-let host,api,selected=null,cart=new Map(),shops=[],activePayment=null;
+let host,api,actor,selected=null,cart=new Map(),shops=[],activePayment=null,checkoutBusy=false;
+function pendingShop(){try{return window.SAS_SALE_RETRY.shop(actor);}catch(_){return null;}}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=n=>new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n||0)/100);
 const cents=x=>{const n=Number(String(x).replace(",","."));if(!Number.isFinite(n)||n<0||n>10000)throw Error("Ungültiger Betrag.");return Math.round(n*100);};
@@ -7,7 +8,7 @@ async function rpc(name,params={}){const r=await api.rpc(name,params);if(r.error
 function info(s,error=false){const el=host.querySelector("#shop-message");if(el){el.textContent=s;el.className="sas-feedback"+(error?" error":"");}}
 function renderList(){host.innerHTML='<div class="sas-space"><div class="sas-heading"><h1>Shopverwaltung & Inventur</h1><p>Artikel, Lagerbestand, Bar- und QR-Verkäufe. Nur für berechtigte Shopbetreiber.</p></div><section class="sas-panel"><h2>Mein Geschäft auswählen</h2><div class="sas-list">'+(shops.length?shops.map(s=>'<button class="sas-btn soft" type="button" data-shop="'+esc(s.id)+'">'+esc(s.name)+' · '+esc(s.floor_label||"Kein Raum")+'</button>').join(""):'<p class="sas-note">Dir ist noch kein Geschäft zugewiesen.</p>')+'</div></section><p id="shop-message" class="sas-feedback" role="status"></p></div>';
 host.querySelectorAll("[data-shop]").forEach(el=>el.addEventListener("click",()=>open(el.dataset.shop).catch(e=>info(e.message,true))));}
-async function open(id){const detail=await rpc("shop_catalog",{p_shop_id:id});if(!detail||!detail.shop)throw Error("Kein Zugriff auf diesen Shop.");selected=detail;cart.clear();activePayment=null;draw();}
+async function open(id){const detail=await rpc("shop_catalog",{p_shop_id:id});if(!detail||!detail.shop)throw Error("Kein Zugriff auf diesen Shop.");selected=detail;cart.clear();activePayment=null;const pending=pendingShop();if(pending?.p_shop_id===id)cart=new Map(pending.p_items.map(x=>[x.product_id,x.quantity]));draw();}
 function drawPayment(target,requestId){
   const panel=target.querySelector("#shop-pay-link");panel.replaceChildren();panel.className="shop-payment-result";panel.tabIndex=-1;
   const url=new URL(location.href);url.search="";url.hash="";url.searchParams.set("pay",requestId);
@@ -22,11 +23,11 @@ function drawPayment(target,requestId){
   panel.append(title,qr,label,field,copy);
   return panel;
 }
-function draw(){const d=selected,p=d.products||[],sales=d.sales||[];const total=[...cart].reduce((sum,[id,q])=>sum+q*(p.find(x=>x.id===id)?.price_cents||0),0);
+function draw(){const d=selected,p=d.products||[],sales=d.sales||[],unresolved=pendingShop();const total=[...cart].reduce((sum,[id,q])=>sum+q*(p.find(x=>x.id===id)?.price_cents||0),0);
 const totalUnits=p.reduce((sum,x)=>sum+Number(x.stock||0),0);
 const warningItems=p.filter(x=>Number(x.stock||0)<=5);
 const summary='<section class="sas-panel sas-stock-summary" aria-label="Inventurübersicht"><h2>Inventur auf einen Blick</h2><div class="sas-stock-stats"><div><strong>'+p.length+'</strong><span>Artikel</span></div><div><strong>'+totalUnits+'</strong><span>Stück auf Lager</span></div><div><strong>'+warningItems.length+'</strong><span>Bestand ≤ 5</span></div></div><button type="button" class="sas-btn soft" id="shop-export">Inventurliste als CSV speichern</button><p class="sas-note">Die Liste enthält nur die Artikel dieses Geschäfts. Lagerbestände werden serverseitig gespeichert.</p></section>';
-host.innerHTML='<div class="sas-space"><div class="sas-heading"><h1>'+esc(d.shop.name)+'</h1><p>Raum: '+esc(d.shop.floor_label||"Nicht angegeben")+'</p></div>'+summary+'<section class="sas-panel"><button type="button" class="sas-btn soft" id="shop-back">Andere Geschäfte</button><h2>Artikelbestand</h2><div class="sas-list">'+p.map(x=>'<div class="sas-item"><strong>'+esc(x.name)+'</strong> · '+money(x.price_cents)+' · Lager: '+x.stock+(x.stock<=5?' <span class="sas-stock-low">Bestand prüfen</span>':'')+'<div><button type="button" class="sas-btn soft" data-edit="'+esc(x.id)+'">Bestand / Preis bearbeiten</button> <button type="button" class="sas-btn primary" data-add="'+esc(x.id)+'" '+(x.stock<1?"disabled":"")+'>In Warenkorb</button></div></div>').join("")+'</div><form id="shop-product" class="sas-form"><h3>Artikel hinzufügen / bearbeiten</h3><input type="hidden" name="id"><label class="sas-field"><span>Artikelname</span><input name="name" maxlength="100" required minlength="2"></label><label class="sas-field"><span>Preis</span><input name="price" type="number" min="0" max="10000" step="0.01" required></label><label class="sas-field"><span>Bestand (Inventur)</span><input name="stock" type="number" min="0" max="1000000" step="1" required></label><button type="submit" class="sas-btn primary">Artikel speichern</button></form></section><section class="sas-panel"><h2>Warenkorb · '+money(total)+'</h2><div class="sas-list">'+[...cart].map(([id,q])=>{const item=p.find(x=>x.id===id);return '<div class="sas-item">'+esc(item?.name||id)+' · '+q+' × '+money(item?.price_cents||0)+' <button type="button" class="sas-btn soft" data-remove="'+esc(id)+'">Entfernen</button></div>';}).join("")+'</div><button type="button" id="shop-cash" class="sas-btn primary" '+(total<1?"disabled":"")+'>Barverkauf erfassen</button> <button type="button" id="shop-qr" class="sas-btn primary" '+(total<1?"disabled":"")+'>QR-Zahlung erstellen</button><div id="shop-pay-link"></div><p class="sas-note">Bei Barzahlung wird der Verkauf sofort mit Artikeln gebucht. Bei QR-Zahlung erst nach Freigabe durch den Käufer.</p></section><section class="sas-panel"><h2>Verkäufe & Steuern</h2><p class="sas-note">Steuer: '+(d.tax?.enabled?(d.tax.rate_basis_points/100)+' % im Preis enthalten':'Noch nicht festgelegt / deaktiviert')+'</p><div class="sas-list">'+sales.map(s=>'<div class="sas-item">'+esc(new Date(s.created_at).toLocaleString("de-DE"))+' · '+esc(s.method==="cash"?"Bar":"QR")+' · '+money(s.amount_cents)+' · '+esc(s.status)+(s.tax_cents?' · Steueranteil '+money(s.tax_cents):'')+'</div>').join("")+'</div></section><p id="shop-message" class="sas-feedback" role="status"></p></div>';
+host.innerHTML='<div class="sas-space"><div class="sas-heading"><h1>'+esc(d.shop.name)+'</h1><p>Raum: '+esc(d.shop.floor_label||"Nicht angegeben")+'</p></div>'+summary+'<section class="sas-panel"><button type="button" class="sas-btn soft" id="shop-back">Andere Geschäfte</button><h2>Artikelbestand</h2><div class="sas-list">'+p.map(x=>'<div class="sas-item"><strong>'+esc(x.name)+'</strong> · '+money(x.price_cents)+' · Lager: '+x.stock+(x.stock<=5?' <span class="sas-stock-low">Bestand prüfen</span>':'')+'<div><button type="button" class="sas-btn soft" data-edit="'+esc(x.id)+'">Bestand / Preis bearbeiten</button> <button type="button" class="sas-btn primary" data-add="'+esc(x.id)+'" '+(x.stock<1?"disabled":"")+'>In Warenkorb</button></div></div>').join("")+'</div><form id="shop-product" class="sas-form"><h3>Artikel hinzufügen / bearbeiten</h3><input type="hidden" name="id"><label class="sas-field"><span>Artikelname</span><input name="name" maxlength="100" required minlength="2"></label><label class="sas-field"><span>Preis</span><input name="price" type="number" min="0" max="10000" step="0.01" required></label><label class="sas-field"><span>Bestand (Inventur)</span><input name="stock" type="number" min="0" max="1000000" step="1" required></label><button type="submit" class="sas-btn primary">Artikel speichern</button></form></section><section class="sas-panel"><h2>Warenkorb · '+money(total)+'</h2><div class="sas-list">'+[...cart].map(([id,q])=>{const item=p.find(x=>x.id===id);return '<div class="sas-item">'+esc(item?.name||id)+' · '+q+' × '+money(item?.price_cents||0)+' <button type="button" class="sas-btn soft" data-remove="'+esc(id)+'">Entfernen</button></div>';}).join("")+'</div><button type="button" id="shop-cash" class="sas-btn primary" '+(total<1||unresolved?"disabled":"")+'>Barverkauf erfassen</button> <button type="button" id="shop-qr" class="sas-btn primary" '+(total<1||unresolved?"disabled":"")+'>QR-Zahlung erstellen</button>'+(unresolved?.p_shop_id===d.shop.id?'<p class="sas-note" role="status">Eine frühere Buchung ist ungeklärt. Nur mit dem ursprünglichen Warenkorb erneut versuchen.</p><button type="button" class="sas-btn primary" id="shop-retry">Ursprüngliche Buchung erneut versuchen</button>':unresolved?'<p class="sas-note">Eine Buchung eines anderen Geschäfts ist ungeklärt. Öffne dieses Geschäft erneut.</p>':'')+'<div id="shop-pay-link"></div><p class="sas-note">Bei Barzahlung wird der Verkauf sofort mit Artikeln gebucht. Bei QR-Zahlung erst nach Freigabe durch den Käufer.</p></section><section class="sas-panel"><h2>Verkäufe & Steuern</h2><p class="sas-note">Steuer: '+(d.tax?.enabled?(d.tax.rate_basis_points/100)+' % im Preis enthalten':'Noch nicht festgelegt / deaktiviert')+'</p><div class="sas-list">'+sales.map(s=>'<div class="sas-item">'+esc(new Date(s.created_at).toLocaleString("de-DE"))+' · '+esc(s.method==="cash"?"Bar":"QR")+' · '+money(s.amount_cents)+' · '+esc(s.status)+(s.tax_cents?' · Steueranteil '+money(s.tax_cents):'')+'</div>').join("")+'</div></section><p id="shop-message" class="sas-feedback" role="status"></p></div>';
 if(activePayment)drawPayment(host,activePayment);
 host.querySelector("#shop-back").onclick=renderList;
 host.querySelector("#shop-export").onclick=()=>{
@@ -42,18 +43,17 @@ host.querySelectorAll("[data-add]").forEach(e=>e.onclick=()=>{const x=p.find(x=>
 host.querySelectorAll("[data-remove]").forEach(e=>e.onclick=()=>{cart.delete(e.dataset.remove);draw();});
 host.querySelectorAll("[data-edit]").forEach(e=>e.onclick=()=>{const x=p.find(x=>x.id===e.dataset.edit),f=host.querySelector("#shop-product");f.elements.id.value=x.id;f.elements.name.value=x.name;f.elements.price.value=(x.price_cents/100).toFixed(2);f.elements.stock.value=x.stock;f.scrollIntoView({behavior:"smooth"});});
 host.querySelector("#shop-product").onsubmit=async e=>{e.preventDefault();const f=e.currentTarget;try{await rpc("shop_save_product",{p_shop_id:d.shop.id,p_name:f.elements.name.value,p_price_cents:cents(f.elements.price.value),p_stock:Number(f.elements.stock.value),p_product_id:f.elements.id.value||null});await open(d.shop.id);info("Artikel gespeichert.");}catch(err){info(err.message,true);}};
-let checkoutBusy=false;
-const checkout=async method=>{
- if(checkoutBusy||total<1)return;
+const checkout=async (method,recovery=null)=>{
+ if(checkoutBusy||(!recovery&&total<1))return;
  checkoutBusy=true;
  const target=host, controls=[...target.querySelectorAll("button,input")], lock=controls.filter(el=>!el.disabled);
  lock.forEach(el=>{el.disabled=true;});
  let r;
  try{
   const items=[...cart].map(([product_id,quantity])=>({product_id,quantity}));
-  r=await rpc("shop_checkout",{p_shop_id:d.shop.id,p_items:items,p_method:method});
+  r=await window.SAS_SALE_RETRY.submit(rpc,actor,"shop",recovery||{p_shop_id:d.shop.id,p_items:items,p_method:method});
  }catch(err){
-  if(target===host&&target.isConnected)info(err.message,true);
+  if(target===host&&target.isConnected){if(pendingShop())draw();info(err.message,true);}
   return;
  }finally{checkoutBusy=false;lock.forEach(el=>{if(el.isConnected)el.disabled=false;});}
  if(target!==host||!target.isConnected)return;
@@ -76,7 +76,8 @@ const checkout=async method=>{
  }catch(_){}
 };
 host.querySelector("#shop-cash").onclick=()=>checkout("cash");host.querySelector("#shop-qr").onclick=()=>checkout("qr");
+const retry=host.querySelector("#shop-retry");if(retry)retry.onclick=()=>checkout(unresolved.p_method,unresolved);
 }
-async function show(ctx){host=ctx.target;api=ctx.api;host.innerHTML='<p class="sas-note">Geschäfte laden …</p>';const r=await api.from("school_places").select("id,name,floor_label,owner_id,kind").eq("kind","shop").eq("active",true);if(r.error)throw r.error;shops=(r.data||[]).filter(s=>s.owner_id===ctx.user.id||ctx.profile?.role==="admin"||ctx.schoolRoles?.operator);renderList();}
+async function show(ctx){host=ctx.target;api=ctx.api;actor=ctx.user.id;host.innerHTML='<p class="sas-note">Geschäfte laden …</p>';const r=await api.from("school_places").select("id,name,floor_label,owner_id,kind").eq("kind","shop").eq("active",true);if(r.error)throw r.error;shops=(r.data||[]).filter(s=>s.owner_id===ctx.user.id||ctx.profile?.role==="admin"||ctx.schoolRoles?.operator);renderList();const pending=pendingShop();if(pending&&shops.some(s=>s.id===pending.p_shop_id))await open(pending.p_shop_id); }
 window.SAS_SHOPS={show};
 })();
