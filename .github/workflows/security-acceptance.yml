@@ -65,3 +65,35 @@ jobs:
           npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.1
           node --experimental-strip-types --test tests/issue-59-login.mjs tests/issue-59-db.mjs tests/shop-checkout-db.mjs
           node --test tests/production-sale-retry.mjs tests/issue-59-sale-retry.mjs tests/attendance-camera.mjs tests/sas-number-static-card-db.mjs
+  wallet-loss-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: issue59_fixture
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: issue59_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U issue59_fixture -d issue59_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Wallet and SQL parameter regression
+        env:
+          ISSUE59_LOCAL_POSTGRES: '1'
+          ISSUE59_LOCAL_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.1 pg@8.23.1
+          node --check app.js
+          node --test tests/wallet-loss-security.mjs
