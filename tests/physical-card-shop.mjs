@@ -30,7 +30,9 @@ test("QR is a genuine generated payload with quiet zone and independent digital 
  assert.match(js,/^.*SAS-ID:\[a-f0-9\]\{16\}.*$/m);
  assert.match(js,/new QRCode/);
  assert.match(js,/q\._oQRCode\.modules/);
- assert.match(js,/getMatrix\(record\.qr_code\)/);
+ assert.match(js,/getMatrix\(info\.qr_code\)/);
+ assert.match(js,/qr_code:number\|\|record\.qr_code/);
+ assert.match(js,/text\(info\.sas_number\|\|info\.login_id/);
  assert.match(js,/x\+\(i\+4\)\*2/);
  assert.match(js,/reader\.scanFile/);
  assert.match(js,/g\.drawImage\(source,x,y,q,q,0,0,q\*8,q\*8\)/);
