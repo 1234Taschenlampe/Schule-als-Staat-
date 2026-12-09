@@ -69,7 +69,7 @@
     return original;
   }
   var reportContext=null,lastReportError=null,disposeBugReports=null;
-  function bugReportsEnabled(){return document.documentElement.dataset.bugReportsPilot==="true"&&!!window.SAS_BUG_REPORTS;}
+  function bugReportsEnabled(){return document.documentElement?.dataset?.bugReportsPilot==="true"&&!!window.SAS_BUG_REPORTS;}
   function reportLink(){return bugReportsEnabled()&&state.user&&state.profile?'<section class="card"><h2>Hilfe und Feedback</h2><button class="btn" type="button" data-nav="bugreport">Fehler melden</button></section>':"";}
   function fail(e){if(bugReportsEnabled()&&state.user&&globalThis.crypto?.randomUUID){lastReportError={id:crypto.randomUUID(),page:state.page,user:state.user.id};}showToast(friendlyAuthError(e),true);}
   function signupAccountExists(result){
