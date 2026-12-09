@@ -2,7 +2,7 @@ name: V4 source checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/roth-vegas-production-stabilization-20261209]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -21,6 +21,10 @@ jobs:
       - name: JavaScript syntax and source invariants
         run: |
           node --check app.js
+          node --check sale-retry.js
+          node --check shop-management.js
+          node --check bug-reports.js
+          node --test tests/production-sale-retry.mjs
           node --check features.js
           node --check physical-card-shop.js
           node --test tests/physical-card-shop.mjs
