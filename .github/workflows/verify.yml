@@ -27,6 +27,7 @@ jobs:
           check node --check shop-management.js
           check node --check bug-reports.js
           check node --test tests/production-sale-retry.mjs
+          check node --test tests/student-id-and-flag-privacy.mjs
           check node --check features.js
           check node --check physical-card-shop.js
           check node --test tests/physical-card-shop.mjs
@@ -60,7 +61,7 @@ jobs:
         run: |
           npm install --no-save --ignore-scripts @electric-sql/pglite@0.6.1
           node --experimental-strip-types --test tests/citizen-self-issuance-db.mjs tests/shop-checkout-db.mjs tests/visa-stripe-sandbox.mjs tests/issue-59-login.mjs tests/issue-59-db.mjs
-          node --test tests/nfc-payment.mjs tests/worker-asset-plan.mjs tests/issue-59-sale-retry.mjs tests/issue-73-name-purge.mjs
+          node --test tests/nfc-payment.mjs tests/worker-asset-plan.mjs tests/issue-59-sale-retry.mjs tests/issue-73-name-purge.mjs tests/sas-number-static-card-db.mjs
       - name: Verify static hosting bundle
         run: |
           sh scripts/build-static.sh
