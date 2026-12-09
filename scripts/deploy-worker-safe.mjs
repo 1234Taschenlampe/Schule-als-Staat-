@@ -15,7 +15,7 @@ if(!/^[0-9a-f]{32}$/.test(accountId)||!token||!expectedSha||!approved.length||!b
  throw Error("Missing credentials, expected Worker hash, approved paths or local backup path.");
 const names=[
  "index.html","datenschutz.html","nutzungsregeln.html","styles.css","features.css","tutorial.css","brand-emblem.css",
- "public-visa.css","shop-plan.css","portal-extras.css","flag-voting.css","flag-voting.js","app.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css","features.js",
+ "public-visa.css","shop-plan.css","portal-extras.css","flag-voting.css","flag-voting.js","app.js","sale-retry.js","bug-reports.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css","features.js",
  "physical-card-shop.css","physical-card-shop.js",
  "roles.js","attendance.js","tutorial.js","config.js","work-hours.js",
  "shop-management.js","admin-credit.js","public-visa.js","shop-plan.js",
