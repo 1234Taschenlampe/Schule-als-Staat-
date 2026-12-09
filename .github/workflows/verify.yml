@@ -38,6 +38,7 @@ jobs:
           check node --check scripts/deploy-worker-safe.mjs
           check node --check roles.js
           check node --check attendance.js
+          check node --test tests/attendance-camera.mjs
           check node --check tutorial.js
           check node --test tests/school-roles-and-attendance.mjs
           check node --test tests/school-floorplan.mjs
