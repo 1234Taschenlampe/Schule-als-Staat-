@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 const sql = readFileSync(new URL('../supabase/cutover/sas-number-static-card-compatibility.sql',import.meta.url),'utf8');
-const admin='00000000-0000-4000-8000-000000000001', checker='00000000-0000-4000-8000-000000000002', pupil='00000000-0000-4000-8000-000000000003', session='00000000-0000-4000-8000-000000000004';
+const admin='00000000-0000-4000-8000-000000000001', checker='00000000-0000-4000-8000-000000000002', pupil='00000000-0000-4000-8000-000000000003', session='00000000-0000-4000-8000-000000000004', staff='00000000-0000-4000-8000-000000000005', incomplete='00000000-0000-4000-8000-000000000006';
 test('number compatibility retains role checks, physical identity check, legacy QR and private resolution',async()=>{
  const db=new PGlite();
  try{
@@ -12,10 +12,10 @@ test('number compatibility retains role checks, physical identity check, legacy 
    create schema auth; create schema sas_private;
    revoke all on schema sas_private from public,anon,authenticated;
    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
-   create table public.school_roster_members(user_id uuid,active boolean,sas_number text,short_login_id text,login_id text);
+   create table public.school_roster_members(user_id uuid,active boolean,sas_number text,short_login_id text,login_id text,class_label text);
    create table public.student_card_codes(user_id uuid,short_code text);
-   insert into public.school_roster_members values ('${pupil}',true,'01234','SAS-123456','SAS-ABCDEFGHJK');
-   insert into public.student_card_codes values ('${pupil}','0123456789abcdef');
+   insert into public.school_roster_members values ('${pupil}',true,'01234','SAS-123456','SAS-ABCDEFGHJK','J1'), ('${staff}',true,null,'SAS-234567','SAS-ABCDEFGHJL','Lehrkraft'), ('${incomplete}',true,null,'SAS-345678','SAS-ABCDEFGHJM','J1');
+   insert into public.student_card_codes values ('${pupil}','0123456789abcdef'), ('${staff}','abcdef0123456789');
    create function public.sas_is_admin() returns boolean language sql stable as $$ select auth.uid()='${admin}'::uuid $$;
    create function public.sas_can_check_attendance() returns boolean language sql stable as $$ select auth.uid() in ('${admin}'::uuid,'${checker}'::uuid) $$;
    create function public.scan_printed_card_attendance(p_code text,p_session_id uuid,p_identity_checked boolean) returns jsonb language sql as $$ select jsonb_build_object('code',p_code,'login_id','01234','display_name','synthetic') $$;
@@ -34,6 +34,13 @@ test('number compatibility retains role checks, physical identity check, legacy 
   const credit=code=>db.query("select public.admin_credit_scanned_card_ids($1,100,$2,'') as r",[code,session]);
   await db.exec('set role authenticated');
   await uid(pupil);
+  const identity=()=>db.query('select public.my_sas_identity() as r');
+  assert.deepEqual((await identity()).rows[0].r,{scheme:'number',identifier:'01234'});
+  await uid(staff);
+  assert.deepEqual((await identity()).rows[0].r,{scheme:'legacy',identifier:'SAS-234567'});
+  await uid(incomplete);
+  assert.deepEqual((await identity()).rows[0].r,{scheme:'unavailable'});
+  await uid(pupil);
   await assert.rejects(scan('01234'),{code:'42501'});
   await assert.rejects(lookup('01234'),{code:'42501'});
   await assert.rejects(credit('01234'),{code:'42501'});
@@ -45,12 +52,14 @@ test('number compatibility retains role checks, physical identity check, legacy 
   assert.equal(result[0].r.display_name,undefined);
   await assert.rejects(scan('99999'),/nicht gefunden/);
   await uid(admin);
+  assert.deepEqual((await identity()).rows[0].r,{scheme:'admin'});
   assert.deepEqual((await lookup('01234')).rows,(await lookup('SAS-ID:0123456789abcdef')).rows);
   assert.deepEqual((await credit('01234')).rows,(await credit('SAS-ID:0123456789abcdef')).rows);
   await assert.rejects(db.query("select sas_private.resolve_static_sas_card_code('01234')"),{code:'42501'});
   await db.exec('reset role');
+  assert.equal((await db.query("select has_function_privilege('anon','public.my_sas_identity()','execute') as allowed")).rows[0].allowed,false);
   assert.equal((await db.query("select has_function_privilege('anon','public.admin_credit_scanned_card_ids(text,integer,uuid,text)','execute') as allowed")).rows[0].allowed,false);
-  await db.exec("insert into public.school_roster_members values ('"+pupil+"',true,'01234','SAS-999999','SAS-ABCDEFGHJL')");
+  await db.exec("insert into public.school_roster_members values ('"+pupil+"',true,'01234','SAS-999999','SAS-ABCDEFGHJN','J1')");
   await db.exec('set role authenticated');
   await assert.rejects(scan('01234'),/nicht gefunden/);
  }finally{await db.close();}
