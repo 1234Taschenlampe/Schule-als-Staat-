@@ -12,7 +12,7 @@ async function launch(role='member',email='ui@example.test',stubPublicVisa=false
  const profile={id:user.id,display_name:'Alex <Beispiel>',role,vote_eligible:true};
  const rows={profiles:profile,wallets:{balance_cents:12345},wallet_ledger:[],cash_sales:[],payment_requests:[]};
  const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:name==='my_short_login_id'?'SAS-902002':[],error:null}),auth:{getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
- const document={getElementById:id=>id==='app'?root:id==='toast-root'?{appendChild:()=>{}}:id==='sas-visa-public-root'?visaRoot:id==='sas-live-module'?featureRoot:null,addEventListener:()=>{},querySelector:()=>null,activeElement:null,hidden:false};
+ const document={documentElement:{dataset:{}},getElementById:id=>id==='app'?root:id==='toast-root'?{appendChild:()=>{}}:id==='sas-visa-public-root'?visaRoot:id==='sas-live-module'?featureRoot:null,addEventListener:()=>{},querySelector:()=>null,activeElement:null,hidden:false};
  const window={NV_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'public'},supabase:{createClient:()=>api},addEventListener:(key,callback)=>windowListeners[key]=callback,scrollTo:()=>{},scrollY:0};
  const sandbox={window,document,location:{search:'',hash:'',href:'https://example.test/',origin:'https://example.test',pathname:'/'},URL,URLSearchParams,Intl,Date:clock,console,setInterval:f=>intervals.push(f),setTimeout:()=>{},navigator:{},history:{replaceState:()=>{}}};
  window.location=sandbox.location;
