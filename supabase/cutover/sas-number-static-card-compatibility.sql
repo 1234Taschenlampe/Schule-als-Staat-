@@ -1,0 +1,67 @@
+-- Additive compatibility for five-digit printed/local SAS identifiers.
+-- Five-digit numbers are public identifiers, never proof of identity or authorization.
+-- Do not apply to dynamic SAS-VERIFY / SAS-ATTEND challenges.
+begin;
+
+create function sas_private.resolve_static_sas_card_code(p_code text)
+returns text language plpgsql stable security invoker set search_path=''
+as $$
+declare normalized text := lower(btrim(coalesce(p_code,''))); resolved text; matches bigint;
+begin
+  if normalized !~ '^[0-9]{5}$' then return normalized; end if;
+  select count(*),min(sc.short_code) into matches,resolved
+    from public.school_roster_members r join public.student_card_codes sc on sc.user_id=r.user_id
+    where r.active and r.sas_number=normalized;
+  if matches<>1 or resolved is null or resolved !~ '^[a-f0-9]{16}$' then
+    raise exception 'Ausweis nicht gefunden.';
+  end if;
+  return 'sas-id:'||resolved;
+end;
+$$;
+revoke all on function sas_private.resolve_static_sas_card_code(text) from public,anon,authenticated;
+
+create or replace function public.scan_printed_card_attendance_ids(p_code text,p_session_id uuid,p_identity_checked boolean)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+begin
+  if auth.uid() is null or not public.sas_can_check_attendance() then
+    raise exception 'Keine Berechtigung zur Anwesenheitskontrolle.' using errcode='42501';
+  end if;
+  if p_identity_checked is distinct from true then
+    raise exception 'Bitte die Person vor Ort anhand der Karte prüfen.';
+  end if;
+  return public.scan_printed_card_attendance(sas_private.resolve_static_sas_card_code(p_code),p_session_id,p_identity_checked)
+    - 'display_name' - 'class_label';
+end;
+$$;
+
+create or replace function public.admin_lookup_credit_card_ids(p_code text)
+returns jsonb language plpgsql stable security definer set search_path=''
+as $$
+declare v jsonb; v_login text;
+begin
+  if auth.uid() is null or not public.sas_is_admin() then
+    raise exception 'Nur die Administration darf Guthaben ausgeben.' using errcode='42501';
+  end if;
+  v:=public.admin_lookup_credit_card(sas_private.resolve_static_sas_card_code(p_code));
+  select coalesce(r.short_login_id,r.login_id) into v_login
+    from public.school_roster_members r where r.user_id=(v->>'user_id')::uuid and r.active;
+  if v_login is null then raise exception 'Bürgerkennung nicht gefunden.';end if;
+  return (v - 'display_name' - 'class_label')||jsonb_build_object('login_id',v_login,
+    'sas_number',(select r.sas_number from public.school_roster_members r where r.user_id=(v->>'user_id')::uuid));
+end;
+$$;
+
+create or replace function public.admin_credit_scanned_card_ids(p_code text,p_amount_cents integer,p_operation_id uuid,p_note text default '')
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+begin
+  if auth.uid() is null or not public.sas_is_admin() then
+    raise exception 'Keine Administratorberechtigung.' using errcode='42501';
+  end if;
+  return public.admin_credit_scanned_card(sas_private.resolve_static_sas_card_code(p_code),p_amount_cents,p_operation_id,p_note) - 'recipient';
+end;
+$$;
+
+-- Preserve existing function ownership and ACL; no new public grants.
+commit;
