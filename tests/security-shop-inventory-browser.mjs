@@ -30,8 +30,10 @@ test("actual Chromium user flow: shop owner views inventory and downloads a safe
    });
    await page.locator('[data-shop="fictional-shop"]').click();
    await page.locator(".sas-stock-stats").waitFor();
-   assert.match(await page.locator(".sas-stock-stats").innerText(),/NaN|23/);
-   assert.match(await page.locator(".sas-stock-summary").innerText(),/Bestand/);
+   assert.match(await page.locator(".sas-stock-stats").innerText(),/23/);
+   assert.match(await page.locator(".sas-stock-summary").innerText(),/unvollständig/);
+   assert.match(await page.locator("#host").innerText(),/Ungültiger Bestand/);
+   assert.equal(await page.locator("[data-add]").last().isDisabled(),true);
    assert.match(await page.locator(".sas-list").first().innerText(), /<img src="x" onerror=/);
    assert.equal(await page.locator("#host img, #host [data-injected]").count(), 0);
    assert.equal(await page.evaluate(() => window.injected), undefined);
