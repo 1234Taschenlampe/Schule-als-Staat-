@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 const sql = readFileSync(new URL('../supabase/cutover/sas-number-static-card-compatibility.sql',import.meta.url),'utf8');
+const workSql=readFileSync(new URL('../supabase/cutover/work-card-number-compatibility.sql',import.meta.url),'utf8');
 const admin='00000000-0000-4000-8000-000000000001', checker='00000000-0000-4000-8000-000000000002', pupil='00000000-0000-4000-8000-000000000003', session='00000000-0000-4000-8000-000000000004', staff='00000000-0000-4000-8000-000000000005', incomplete='00000000-0000-4000-8000-000000000006';
 test('number compatibility retains role checks, physical identity check, legacy QR and private resolution',async()=>{
  const db=new PGlite();
@@ -18,6 +19,8 @@ test('number compatibility retains role checks, physical identity check, legacy 
    insert into public.student_card_codes values ('${pupil}','0123456789abcdef'), ('${staff}','abcdef0123456789');
    create function public.sas_is_admin() returns boolean language sql stable as $$ select auth.uid()='${admin}'::uuid $$;
    create function public.sas_can_check_attendance() returns boolean language sql stable as $$ select auth.uid() in ('${admin}'::uuid,'${checker}'::uuid) $$;
+   create function public.work_is_checker() returns boolean language sql stable as $$ select public.sas_can_check_attendance() $$;
+   create function public.scan_work_token(p_code text) returns jsonb language sql as $$ select jsonb_build_object('action','started','code',p_code) $$;
    create function public.scan_printed_card_attendance(p_code text,p_session_id uuid,p_identity_checked boolean) returns jsonb language sql as $$ select jsonb_build_object('code',p_code,'login_id','01234','display_name','synthetic') $$;
    create function public.admin_lookup_credit_card(p_code text) returns jsonb language sql as $$ select jsonb_build_object('user_id','${pupil}','code',p_code,'class_label','synthetic') $$;
    create function public.admin_credit_scanned_card(p_code text,p_amount_cents integer,p_operation_id uuid,p_note text default '') returns jsonb language sql as $$ select jsonb_build_object('code',p_code,'receipt_id',p_operation_id,'recipient','synthetic') $$;
@@ -28,6 +31,7 @@ test('number compatibility retains role checks, physical identity check, legacy 
    grant execute on function public.scan_printed_card_attendance_ids(text,uuid,boolean),public.admin_lookup_credit_card_ids(text),public.admin_credit_scanned_card_ids(text,integer,uuid,text) to authenticated;
   `);
   await db.exec(sql);
+  await db.exec(workSql);
   const uid=async id=>db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);
   const scan=(code,checked=true)=>db.query('select public.scan_printed_card_attendance_ids($1,$2,$3) as r',[code,session,checked]);
   const lookup=code=>db.query('select public.admin_lookup_credit_card_ids($1) as r',[code]);
@@ -41,10 +45,15 @@ test('number compatibility retains role checks, physical identity check, legacy 
   await uid(incomplete);
   assert.deepEqual((await identity()).rows[0].r,{scheme:'unavailable'});
   await uid(pupil);
+  const work=(code,checked=true)=>db.query('select public.scan_work_card_ids($1,$2) as r',[code,checked]);
+  await assert.rejects(work('01234'),{code:'42501'});
   await assert.rejects(scan('01234'),{code:'42501'});
   await assert.rejects(lookup('01234'),{code:'42501'});
   await assert.rejects(credit('01234'),{code:'42501'});
   await uid(checker);
+  await assert.rejects(work('01234',false),/vor Ort/);
+  assert.deepEqual((await work('01234')).rows,(await work('SAS-ID:0123456789abcdef')).rows);
+  assert.equal((await work('SAS-ID:abcdef0123456789')).rows[0].r.action,'started');
   await assert.rejects(scan('01234',false),/vor Ort/);
   const result=(await scan('01234')).rows;
   assert.deepEqual(result,(await scan('SAS-ID:0123456789abcdef')).rows);
@@ -57,6 +66,7 @@ test('number compatibility retains role checks, physical identity check, legacy 
   assert.deepEqual((await credit('01234')).rows,(await credit('SAS-ID:0123456789abcdef')).rows);
   await assert.rejects(db.query("select sas_private.resolve_static_sas_card_code('01234')"),{code:'42501'});
   await db.exec('reset role');
+  assert.equal((await db.query("select has_function_privilege('anon','public.scan_work_card_ids(text,boolean)','execute') as allowed")).rows[0].allowed,false);
   assert.equal((await db.query("select has_function_privilege('anon','public.my_sas_identity()','execute') as allowed")).rows[0].allowed,false);
   assert.equal((await db.query("select has_function_privilege('anon','public.admin_credit_scanned_card_ids(text,integer,uuid,text)','execute') as allowed")).rows[0].allowed,false);
   await db.exec("insert into public.school_roster_members values ('"+pupil+"',true,'01234','SAS-999999','SAS-ABCDEFGHJN','J1')");
