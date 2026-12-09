@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 const read=n=>readFileSync(new URL('../'+n,import.meta.url),'utf8');
-async function launch(role='member',email='ui@example.test',stubPublicVisa=false,schoolRoles={operator:false,jobs:[]},clock=Date){
+async function launch(role='member',email='ui@example.test',stubPublicVisa=false,schoolRoles={operator:false,jobs:[]},clock=Date,identity={scheme:'number',identifier:'01234'}){
  const listeners={},intervals=[];
  const root={innerHTML:'',querySelector:()=>null,addEventListener:(k,v)=>listeners[k]=v};
  const windowListeners={},visaRoot={innerHTML:''};
@@ -11,7 +11,7 @@ async function launch(role='member',email='ui@example.test',stubPublicVisa=false
  const user={id:'73abccce-04ad-49c0-a6b0-39234bc369c7',email};
  const profile={id:user.id,display_name:'Alex <Beispiel>',role,vote_eligible:true};
  const rows={profiles:profile,wallets:{balance_cents:12345},wallet_ledger:[],cash_sales:[],payment_requests:[]};
- const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:name==='my_short_login_id'?'SAS-902002':[],error:null}),auth:{getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
+ const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:name==='my_sas_identity'?identity:[],error:null}),auth:{getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
  const document={documentElement:{dataset:{}},getElementById:id=>id==='app'?root:id==='toast-root'?{appendChild:()=>{}}:id==='sas-visa-public-root'?visaRoot:id==='sas-live-module'?featureRoot:null,addEventListener:()=>{},querySelector:()=>null,activeElement:null,hidden:false};
  const window={NV_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'public'},supabase:{createClient:()=>api},addEventListener:(key,callback)=>windowListeners[key]=callback,scrollTo:()=>{},scrollY:0};
  const sandbox={window,document,location:{search:'',hash:'',href:'https://example.test/',origin:'https://example.test',pathname:'/'},URL,URLSearchParams,Intl,Date:clock,console,setInterval:f=>intervals.push(f),setTimeout:()=>{},navigator:{},history:{replaceState:()=>{}}};
@@ -130,10 +130,18 @@ if(process.env.SAS_UI_FIXTURES){
  writeFileSync(dir+'/login.html',shell(x.root.innerHTML));
 }
 
-test('citizen account displays its current short login ID without exposing the technical alias',async()=>{
+test('pupil and staff display server-selected identifiers without technical aliases',async()=>{
  const pupil=await launch('member','a1b2c3d4e5@accounts.schule-als-staat.invalid');
  await pupil.click('settings');
- assert.match(pupil.root.innerHTML,/<strong>Bürgerkennung<\/strong><p>SAS-902002<\/p>/);
+ assert.match(pupil.root.innerHTML,/<strong>SAS-Nummer<\/strong><p>01234<\/p>/);
+ const staff=await launch('member','a1b2c3d4e5@accounts.schule-als-staat.invalid',false,{operator:false,jobs:[]},Date,{scheme:'legacy',identifier:'SAS-902002'});
+ await staff.click('settings');
+ assert.match(staff.root.innerHTML,/<strong>Bürgerkennung<\/strong><p>SAS-902002<\/p>/);
+ assert.doesNotMatch(staff.root.innerHTML,/a1b2c3d4e5@accounts\.schule-als-staat\.invalid/);
+ const incomplete=await launch('member','a1b2c3d4e5@accounts.schule-als-staat.invalid',false,{operator:false,jobs:[]},Date,{scheme:'unavailable'});
+ await incomplete.click('settings');
+ assert.match(incomplete.root.innerHTML,/Kennung nicht verfügbar/);
+ assert.doesNotMatch(incomplete.root.innerHTML,/SAS-A1B2C3D4E5/);
  assert.doesNotMatch(pupil.root.innerHTML,/a1b2c3d4e5@accounts\.schule-als-staat\.invalid/);
  const admin=await launch('admin','verwaltung@example.test');
  await admin.click('settings');
