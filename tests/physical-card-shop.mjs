@@ -57,7 +57,7 @@ test("admin without student roster membership sees private production order mana
  const api={rpc:async(name)=>({data:name==="admin_printed_card_orders_ids"?[]:null,error:null})};
  const sandbox={window:{},document:{},console};
  vm.runInNewContext(js,sandbox,{filename:"physical-card-shop.js"});
- await sandbox.window.SAS_CARD_SHOP.show({target:host,api,user:{id:"admin-example"},profile:{role:"admin"}});
+ await sandbox.window.SAS_CARD_SHOP.show({target:host,api,user:{id:"admin-example"},profile:{role:"admin"},page:"cardorders"});
  assert.match(host.innerHTML,/Druckaufträge · Administration/);
  assert.match(host.innerHTML,/Bürgerkennung/);
  assert.match(host.innerHTML,/Noch keine Vormerkungen/);
@@ -65,17 +65,29 @@ test("admin without student roster membership sees private production order mana
  assert.equal(typeof actions.click,"function");
  assert.equal(typeof actions.submit,"function");
 });
-test("portal links physical card shop before launch without unlocking other school modules",()=>{
+test("portal limits physical card shop to operators and administration to its own route",()=>{
  const app=read("app.js"),features=read("features.js"),index=read("index.html");
- assert.match(app,/var previewOpenPages=new Set\(\["home","apps","idcard","gallery","cardshop","settings"\]\)/);
+ assert.match(app,/var previewOpenPages=new Set\(\["home","apps","idcard","gallery","settings"\]\)/);
+ assert.match(app,/if\(id==="cardshop"\)return operator&&Boolean\(window\.SAS_CARD_SHOP\)/);
  assert.match(app,/state\.page==="cardshop"\|\|state\.page==="cardorders"/);
  assert.match(app,/if\(id==="cardorders"\)return administrator/);
- assert.match(features,/3D-Ausweis bestellen/);
- assert.match(features,/3D-Schülerausweis bestellen/);
+ assert.match(features,/ctx\.schoolRoles\?\.operator&&ctx\.profile\?\.role!=="admin"\?linkPage\("3D-Ausweis bestellen","cardshop"\)/);
+ assert.match(features,/current==="shops"&&ctx\.schoolRoles\?\.operator&&ctx\.profile\?\.role!=="admin"/);
  assert.match(index,/physical-card-shop\.js/);
  assert.match(index,/physical-card-shop\.css/);
  assert.match(index,/jszip@3\.10\.1/);
  assert.match(read("scripts/build-worker.mjs"),/physical-card-shop\.js/);
  assert.match(read("scripts/deploy-worker-safe.mjs"),/physical-card-shop\.css/);
  assert.match(read("scripts/build-static.sh"),/physical-card-shop\.js/);
+});
+
+
+test("ordinary members and administrators cannot enter the operator-only card shop directly",async()=>{
+ for(const role of ["member","admin"]){
+  const host={textContent:"",innerHTML:""};
+  const sandbox={window:{},document:{},console};
+  vm.runInNewContext(js,sandbox,{filename:"physical-card-shop.js"});
+  await sandbox.window.SAS_CARD_SHOP.show({target:host,api:{rpc:async()=>assert.fail("unauthorized RPC")},user:{id:"synthetic"},profile:{role},page:"cardshop",schoolRoles:{operator:role==="admin"}});
+  assert.match(host.textContent,/nicht freigegeben/);
+ }
 });
