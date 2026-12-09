@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: security-acceptance-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   bounded-request-tests:
     runs-on: ubuntu-latest
@@ -34,3 +37,31 @@ jobs:
         env:
           GITLEAKS_BIN: ${{ runner.temp }}/gitleaks
         run: bash scripts/scan-security-history.sh
+  browser-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          node --check shop-management.js
+          CHROME_PATH="$(command -v google-chrome)" node --test tests/security-shop-inventory-browser.mjs
+  isolated-payment-and-qr-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.6.1
+          node --experimental-strip-types --test tests/issue-59-login.mjs tests/issue-59-db.mjs tests/shop-checkout-db.mjs
+          node --test tests/production-sale-retry.mjs tests/issue-59-sale-retry.mjs tests/attendance-camera.mjs tests/sas-number-static-card-db.mjs
