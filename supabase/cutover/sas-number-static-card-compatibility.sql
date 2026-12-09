@@ -63,5 +63,34 @@ begin
 end;
 $$;
 
--- Preserve existing function ownership and ACL; no new public grants.
+-- Explicit identity scheme; classification is server-side, not inferred from a missing number.
+create function public.my_sas_identity()
+returns jsonb language plpgsql stable security definer set search_path=''
+as $
+declare v_uid uuid := auth.uid(); v_group text; v_num text; v_legacy text;
+begin
+  if v_uid is null then raise exception 'Anmeldung erforderlich.' using errcode='42501'; end if;
+  if public.sas_is_admin() then return jsonb_build_object('scheme','admin'); end if;
+  select r.class_label,r.sas_number,coalesce(r.short_login_id,r.login_id)
+    into v_group,v_num,v_legacy
+    from public.school_roster_members r where r.user_id=v_uid and r.active;
+  if not found then return jsonb_build_object('scheme','unavailable'); end if;
+  if v_group in ('Lehrkraft','Personal') then
+    if v_legacy ~ '^SAS-([0-9]{6}|[A-Z2-9]{10})
+commit;
+ then
+      return jsonb_build_object('scheme','legacy','identifier',v_legacy);
+    end if;
+  elsif v_num ~ '^[0-9]{5}
+commit;
+ then
+    return jsonb_build_object('scheme','number','identifier',v_num);
+  end if;
+  return jsonb_build_object('scheme','unavailable');
+end;
+$;
+revoke all on function public.my_sas_identity() from public,anon,authenticated;
+grant execute on function public.my_sas_identity() to authenticated;
+
+-- Preserve existing function ownership and ACL; only the self-identity RPC gains an authenticated grant.
 commit;
