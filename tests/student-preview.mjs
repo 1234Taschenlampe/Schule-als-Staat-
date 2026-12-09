@@ -8,7 +8,8 @@ const app=read("app.js");
 const tutorial=read("tutorial.js");
 
 test("preview keeps the student card and current administrator-only voting policy",()=>{
- assert.match(app,/previewOpenPages=new Set\(\["home","apps","idcard","gallery","cardshop","settings"\]\)/);
+ assert.match(app,/previewOpenPages=new Set\(\["home","apps","idcard","gallery","settings"\]\)/);
+ assert.match(app,/if\(id==="cardshop"\)return operator&&Boolean\(window\.SAS_CARD_SHOP\)/);
  assert.match(app,/previewTeaserPages=new Set/);
  assert.match(app,/function previewLocked\(id\)/);
  assert.match(app,/function roleAllowed\(id\)/);

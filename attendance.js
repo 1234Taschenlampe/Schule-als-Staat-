@@ -2,10 +2,10 @@
 (function(){
 "use strict";
 const escape=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let ctx=null,host=null,scanner=null,sessions=[],selected="",status="";
+let ctx=null,host=null,scanner=null,sessions=[],selected="",status="",pendingCode=null,scanGeneration=0;
 async function rpc(name,args={}){const r=await ctx.api.rpc(name,args);if(r.error)throw r.error;return r.data;}
 async function stop(){
- const c=scanner;scanner=null;if(!c)return;
+ scanGeneration++;const c=scanner;scanner=null;if(!c)return;
  try{if(c.isScanning)await c.stop();}catch(e){}
  try{c.clear();}catch(e){}
 }
@@ -35,17 +35,33 @@ function paint(){
  '<div class="sas-list attendance-list">'+sessions.map(s=>'<div class="sas-item"><h3>'+escape(s.title)+'</h3><p>'+Number(s.scans||0)+' anwesend · '+(s.is_open?"Offen":"Geschlossen")+'</p><div>'+ (s.is_open?'<button class="sas-btn '+(s.id===selected?"muted":"soft")+'" type="button" data-att-action="select" data-id="'+escape(s.id)+'">Auswählen</button>':'')+
  '<button class="sas-btn soft" type="button" data-att-action="details" data-id="'+escape(s.id)+'">Einträge: '+Number(s.scans||0)+'</button>'+(s.is_open?'<button class="sas-btn soft" type="button" data-att-action="close" data-id="'+escape(s.id)+'">Schließen</button>':'')+'</div></div>').join("")+'</div></section>'+
  '<section class="sas-panel"><h2>Schülerausweis scannen</h2>'+(active?'<p class="sas-note">Aktive Liste: <strong>'+escape(active.title)+'</strong></p>':'<p class="sas-note">Noch keine offene Liste. Du kannst die Kamera testen; es wird dabei keine Anwesenheit gespeichert.</p>')+
- '<div class="verify-camera-area" id="attendance-camera"></div><div class="verify-qr-actions"><button type="button" class="sas-btn primary" data-att-action="scan">'+(active?'Kamera starten':'Kamera testen')+'</button><button type="button" class="sas-btn soft" data-att-action="stop">Kamera stoppen</button></div>'+
- '<label class="sas-field"><span><input type="checkbox" id="attendance-physical-confirm"> Karte persönlich geprüft (QR-Code allein genügt nicht)</span></label><p class="sas-note">Bei gedruckten Ausweisen (SAS-ID:) ist die persönliche Kontrolle Pflicht. Statische QR-Codes allein beweisen keine Anwesenheit.</p><form id="attendance-manual" class="sas-form"><label class="sas-field"><span>Alternativ: QR-Code-Inhalt</span><input name="code" placeholder="SAS-ATTEND:…" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><button class="sas-btn soft" '+(active?'':'disabled')+'>Code prüfen und Anwesenheit speichern</button></form>'+
- '<div id="attendance-result" class="attendance-result"></div><p class="sas-note">Es wird nur eine Anwesenheit pro Schüler und Termin gespeichert. Ein erneuter Scan führt zu keiner zweiten Anwesenheit.</p></section></div><p class="sas-feedback" role="status" aria-live="polite" id="attendance-feedback">'+escape(status)+'</p></div>';
+ '<div class="verify-camera-area" id="attendance-camera" style="min-height:180px;width:100%"></div><div class="verify-qr-actions"><button type="button" class="sas-btn primary" data-att-action="scan">'+(active?'Kamera starten':'Kamera testen')+'</button><button type="button" class="sas-btn soft" data-att-action="stop">Kamera stoppen</button><button type="button" class="sas-btn soft" data-att-action="file">QR-Bild öffnen</button><input id="attendance-file" type="file" accept="image/*" hidden></div>'+
+ '<label class="sas-field"><span><input type="checkbox" id="attendance-physical-confirm"> Karte persönlich geprüft (QR-Code allein genügt nicht)</span></label><p class="sas-note">Bei fünfstelligen SAS-Nummern und gedruckten Ausweisen (SAS-ID:) ist die persönliche Kontrolle Pflicht. Statische QR-Codes allein beweisen keine Anwesenheit.</p><form id="attendance-manual" class="sas-form"><label class="sas-field"><span>Alternativ: QR-Code-Inhalt</span><input name="code" placeholder="SAS-Nummer oder QR-Code" autocapitalize="off" autocomplete="off" spellcheck="false" required></label><button class="sas-btn soft" '+(active?'':'disabled')+'>Code prüfen und Anwesenheit speichern</button></form>'+
+ '<div id="attendance-result" class="attendance-result"></div><button type="button" id="attendance-accept" class="sas-btn primary" data-att-action="accept" hidden>Geprüfte Anwesenheit speichern</button><p class="sas-note">Es wird nur eine Anwesenheit pro Schüler und Termin gespeichert. Ein erneuter Scan führt zu keiner zweiten Anwesenheit.</p></section></div><p class="sas-feedback" role="status" aria-live="polite" id="attendance-feedback">'+escape(status)+'</p></div>';
+}
+function activeSession(id=selected){return sessions.some(s=>s.id===id&&s.is_open&&Date.parse(s.ends_at)>Date.now());}
+function normalizeCode(raw){const code=String(raw||"").trim();if(/^[0-9]{5}$/.test(code)||/^SAS-ID:[a-f0-9]{16}(?:[a-f0-9]{32})?$/i.test(code)||/^SAS-ATTEND:[a-f0-9]{64}$/i.test(code)||/^[a-f0-9]{64}$/i.test(code))return code;throw Error("Dieser QR-Code ist kein gültiger Anwesenheits- oder Ausweiscode.");}
+function isStatic(code){return /^(?:[0-9]{5}$|SAS-ID:)/i.test(code);}
+function resetPending(){pendingCode=null;const b=host?.querySelector("#attendance-accept");if(b)b.hidden=true;const c=host?.querySelector("#attendance-physical-confirm");if(c)c.checked=false;}
+async function receiveCode(raw,sessionAtStart,testOnly=false){
+ if(testOnly){normalizeCode(raw);feedback("QR-Code erkannt. Kameratest erfolgreich. Es wurde keine Anwesenheit gespeichert.");return;}
+ if(selected!==sessionAtStart||!activeSession(sessionAtStart))throw Error("Liste wurde gewechselt oder geschlossen. Bitte erneut scannen.");
+ const code=normalizeCode(raw);
+ if(isStatic(code)){
+  resetPending();pendingCode={code,session:sessionAtStart};const b=host.querySelector("#attendance-accept");if(b)b.hidden=false;
+  const area=host.querySelector("#attendance-result");if(area)area.textContent="Ausweis erkannt. Bitte Person vor Ort prüfen und anschließend bestätigen.";
+  feedback("Identitätsprüfung erforderlich. Setze das Häkchen und speichere die Anwesenheit.");return;
+ }
+ await scanCode(code);
 }
 async function scanCode(code){
- if(!selected)throw Error("Bitte zuerst eine Liste auswählen.");
- const physical=/^SAS-ID:/i.test(String(code||"").trim());
+ if(!activeSession())throw Error("Bitte zuerst eine offene Liste auswählen.");
+ code=normalizeCode(code);
+ const physical=isStatic(code);
  const confirm=host?.querySelector("#attendance-physical-confirm");
  if(physical&&!confirm?.checked)throw Error("Für gedruckte Karten muss die Identität vor Ort bestätigt werden.");
  const res=physical?await rpc("scan_printed_card_attendance_ids",{p_code:code,p_session_id:selected,p_identity_checked:true}):await rpc("scan_attendance_pass_ids",{p_code:code,p_session_id:selected});
- if(physical&&confirm)confirm.checked=false;
+ if(physical)resetPending();
  const area=host?.querySelector("#attendance-result");
  if(area)area.innerHTML='<div class="verify-success"><div class="verify-checkmark">✓</div><h2>'+escape(res.already_present?"Bereits eingetragen":"Anwesenheit gespeichert")+'</h2><p>'+escape(res.login_id||"Bürgerkonto")+'</p></div>';
  await refreshSessions();
@@ -53,35 +69,62 @@ async function scanCode(code){
  status=(res.already_present?"Kein doppelter Eintrag.":"Erfolgreich eingetragen.")+" Jetzt "+count+" anwesend.";
  feedback(status);
 }
+function cameraError(e){
+ const detail=String(e?.name||"")+" "+String(e?.message||e||"");
+ if(/NotAllowed|Permission|denied/i.test(detail))return "Kamerazugriff wurde verweigert. Erlaube die Kamera für diese Webseite in den Browser-Einstellungen.";
+ if(/NotFound|DevicesNotFound/i.test(detail))return "Keine Kamera gefunden. Verwende alternativ QR-Bild öffnen.";
+ if(/NotReadable|TrackStart|in use/i.test(detail))return "Kamera ist belegt. Schließe andere Kamera-Apps und versuche es erneut.";
+ return "Kamera konnte nicht gestartet werden. Öffne das Portal direkt im Browser über HTTPS oder verwende QR-Bild öffnen.";
+}
 async function scanCamera(){
  if(!window.Html5Qrcode)throw Error("Die Kamerabibliothek ist nicht verfügbar. Bitte lade die Seite neu.");
- if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error("Dieser Browser erlaubt keinen Kamerazugriff. Öffne das Portal über HTTPS.");
- await stop();
- const currentHost=host, sessionAtStart=selected;
- const active=sessions.some(s=>s.id===sessionAtStart&&s.is_open&&Date.parse(s.ends_at)>Date.now());
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error("Dieser Browser unterstützt hier keinen Kamerazugriff. Öffne das Portal direkt über HTTPS oder importiere ein QR-Bild.");
+ if(scanner)await stop();
+ resetPending();
+ const currentHost=host,sessionAtStart=selected,testOnly=!activeSession(sessionAtStart),generation=++scanGeneration;
  const el=currentHost?.querySelector("#attendance-camera");
- if(!el?.isConnected)return;
- const c=new window.Html5Qrcode("attendance-camera");scanner=c;
+ if(!el?.isConnected)throw Error("Kamerabereich ist nicht verfügbar. Öffne Anwesenheit erneut.");
  let processing=false;
+ const config={fps:10};
+ const stillCurrent=()=>generation===scanGeneration&&host===currentHost&&currentHost.isConnected;
  const onResult=async result=>{
-   if(processing||scanner!==c||host!==currentHost||!currentHost.isConnected)return;
-   processing=true;
-   await stop();
-   if(host!==currentHost||!currentHost.isConnected)return;
-   if(!active){feedback("QR-Code erkannt. Kameratest erfolgreich. Es wurde keine Anwesenheit gespeichert.");return;}
-   if(selected!==sessionAtStart){feedback("Liste wurde gewechselt. Bitte erneut scannen.",true);return;}
-   try{await scanCode(result);}catch(e){feedback(e.message||String(e),true);}
+  if(processing||!stillCurrent())return;processing=true;
+  await stop();
+  if(host!==currentHost||!currentHost.isConnected)return;
+  try{await receiveCode(result,sessionAtStart,testOnly);}catch(e){feedback(e.message||String(e),true);}
  };
- const config={fps:10,qrbox:(w,h)=>{const side=Math.floor(Math.min(w,h)*.75);return {width:side,height:side};}};
- try{
-   await c.start({facingMode:"environment"},config,onResult,()=>{});
-   if(scanner!==c||host!==currentHost||!currentHost.isConnected){try{if(c.isScanning)await c.stop();c.clear();}catch(e){}return;}
-   if(!processing)feedback(active?"Kamera aktiv. Scanne den Code vom Schülerausweis.":"Kamera aktiv (Testmodus). Es wird keine Anwesenheit gespeichert.");
- }catch(e){if(scanner===c)await stop();throw Error("Kamera nicht erreichbar. Prüfe die Kamerafreigabe in den Browsereinstellungen und schließe andere Kamera-Apps.");}
+ const choices=[{facingMode:{ideal:"environment"}},{facingMode:"user"}];let last;
+ for(const choice of choices){
+  if(!stillCurrent())return;
+  const c=new window.Html5Qrcode(el.id);scanner=c;
+  try{
+   await c.start(choice,config,onResult,()=>{});
+   if(!stillCurrent()){try{if(c.isScanning)await c.stop();c.clear();}catch(_){}return;}
+   if(!processing)feedback(testOnly?"Kamera aktiv (Testmodus). Es wird keine Anwesenheit gespeichert.":"Kamera aktiv. Scanne einen Ausweis.");
+   return;
+  }catch(e){
+   last=e;if(scanner===c)scanner=null;
+   try{if(c.isScanning)await c.stop();c.clear();}catch(_){}
+   if(/NotAllowed|Permission|denied/i.test(String(e?.name||"")+" "+String(e?.message||e)))break;
+  }
+ }
+ if(stillCurrent())throw Error(cameraError(last));
+}
+async function scanImage(file){
+ if(!file)return;
+ if(!window.Html5Qrcode)throw Error("QR-Bibliothek nicht verfügbar.");
+ if(file.size>15*1024*1024)throw Error("QR-Bild ist größer als 15 MB.");
+ await stop();resetPending();
+ const currentHost=host,sessionAtStart=selected,testOnly=!activeSession(sessionAtStart),generation=++scanGeneration;
+ const c=new window.Html5Qrcode("attendance-camera");scanner=c;
+ let decoded;
+ try{decoded=await c.scanFile(file,true);}finally{if(scanner===c)scanner=null;try{c.clear();}catch(_){}}
+ if(generation!==scanGeneration||host!==currentHost||!currentHost.isConnected)return;
+ await receiveCode(decoded,sessionAtStart,testOnly);
 }
 async function show(context){
  await stop();
- ctx=context;host=context.target;
+ ctx=context;host=context.target;pendingCode=null;
  if(!host)throw Error("Anwesenheitsbereich fehlt.");
  if(context.profile?.role!=="admin"&&!context.schoolRoles?.can_check_attendance){
    host.innerHTML='<div class="sas-space"><section class="sas-panel"><h2>Kein Zugriff</h2><p>Nur berechtigte Anwesenheitskontrolleure dürfen die Listen führen.</p></section></div>';return;
@@ -90,6 +133,7 @@ async function show(context){
  await refreshSessions();paint();
  if(host.dataset.attBound)return;
  host.dataset.attBound="1";
+ host.addEventListener("change",async e=>{if(e.target.id!=="attendance-file")return;const file=e.target.files?.[0];e.target.value="";try{await scanImage(file);}catch(err){feedback(err.message||String(err),true);}});
  host.addEventListener("submit",async e=>{
   const form=e.target.closest("#attendance-new,#attendance-manual");if(!form)return;
   e.preventDefault();e.stopPropagation();
@@ -100,7 +144,7 @@ async function show(context){
       await stop();
       selected=await rpc("open_attendance_session",{p_title:String(d.get("title")||"").trim(),p_minutes:Number(d.get("minutes")||60)});
       await refreshSessions();paint();feedback("Anwesenheitsliste geöffnet. Du kannst jetzt die Kamera starten und Anwesenheiten erfassen.");
-    }else await scanCode(String(d.get("code")||"").trim());
+    }else {await stop();await receiveCode(String(d.get("code")||"").trim(),selected,false);}
   }catch(err){feedback(err.message||String(err),true);}
   finally{if(b)b.disabled=false;}
  });
@@ -112,7 +156,9 @@ async function show(context){
    try{
      if(action==="stop"){await stop();feedback("Kamera gestoppt.");}
      else if(action==="scan")await scanCamera();
-     else if(action==="select"){await stop();selected=id;paint();}
+     else if(action==="file"){host.querySelector("#attendance-file")?.click();}
+     else if(action==="accept"){if(!pendingCode||pendingCode.session!==selected)throw Error("Bitte zuerst einen Ausweis scannen.");await scanCode(pendingCode.code);}
+     else if(action==="select"){await stop();resetPending();selected=id;paint();}
      else if(action==="details"){
        const students=await rpc("attendance_session_roster_ids",{p_session_id:id});
        const area=host?.querySelector("#attendance-result");
@@ -127,7 +173,7 @@ async function show(context){
      else if(action==="close"){
        if(!confirm("Diese Anwesenheitsliste schließen? Danach sind keine neuen Scans mehr möglich."))return;
        await rpc("close_attendance_session",{p_session_id:id});
-       await stop();await refreshSessions();paint();feedback("Liste geschlossen.");
+       await stop();resetPending();await refreshSessions();paint();feedback("Liste geschlossen.");
      }
    }catch(err){feedback(err.message||String(err),true);}finally{b.disabled=false;}
  });

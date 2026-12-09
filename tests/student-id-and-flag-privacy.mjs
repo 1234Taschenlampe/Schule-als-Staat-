@@ -6,8 +6,10 @@ const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
 test("student ID and gallery prefer the citizen account label rather than requesting decrypted names",()=>{
  const app=read("app.js"),features=read("features.js");
  assert.doesNotMatch(app,/my_secure_school_name/);
- assert.match(app,/state\.profile\.display_name=alias\.value/);
- assert.match(app,/var shortId=await rpc\("my_short_login_id",\{\}\)/);
+ assert.match(app,/state\.profile\.display_name=identity\.identifier/);
+ assert.match(app,/var identity=await rpc\("my_sas_identity",\{\}\)/);
+ assert.match(features,/identity\.scheme==="number"\?num:legacyCode/);
+ assert.match(features,/identity\.data\.scheme==="number"\?\{data:identity\.data\.identifier\}/);
  assert.match(features,/name=cardAccountLabel\(\)/);
  assert.match(features,/escapeHtml\(cardAccountLabel\(\)\)/);
  assert.match(features,/api\.from\('student_cards'\)\.select\('design'\)\.eq\('user_id',u\)\.limit\(1\)/);
