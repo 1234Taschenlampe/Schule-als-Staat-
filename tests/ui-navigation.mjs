@@ -16,6 +16,7 @@ async function launch(role='member',email='ui@example.test',stubPublicVisa=false
  const window={NV_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'public'},supabase:{createClient:()=>api},addEventListener:(key,callback)=>windowListeners[key]=callback,scrollTo:()=>{},scrollY:0};
  const sandbox={window,document,location:{search:'',hash:'',href:'https://example.test/',origin:'https://example.test',pathname:'/'},URL,URLSearchParams,Intl,Date:clock,console,setInterval:f=>intervals.push(f),setTimeout:()=>{},navigator:{},history:{replaceState:()=>{}}};
  window.location=sandbox.location;
+ window.SAS_CARD_SHOP={show:async()=>{}};
  if(stubPublicVisa)window.SAS_PUBLIC_VISA={form:()=>'<form id="guest-visa-form"></form>',showPublic:()=>{},showVerification:()=>{},showPaidRedirect:()=>{}};
  vm.runInNewContext(read('features.js'),sandbox);
  vm.runInNewContext(read('app.js'),sandbox);
@@ -32,7 +33,8 @@ test('dashboard and portal have usable role-aware navigation without exposing pr
   assert.equal(x.root.innerHTML.includes('data-nav="register"'),role!=='member');
   await x.click('apps');
   assert.match(x.root.innerHTML,/<h1>Bereiche<\/h1>/);
-  for(const id of ['idcard','gallery','cardshop'])assert.equal(x.root.innerHTML.includes('data-nav="'+id+'"'),role!=='admin',id);
+  for(const id of ['idcard','gallery'])assert.equal(x.root.innerHTML.includes('data-nav="'+id+'"'),role!=='admin',id);
+  assert.doesNotMatch(x.root.innerHTML,/data-nav="cardshop"/);
   for(const id of ['map','rooms','shops','lost'])assert.match(x.root.innerHTML,new RegExp('data-nav="'+id+'"'));
   assert.equal(x.root.innerHTML.includes('data-nav="votes"'),role==='admin');
   assert.doesNotMatch(x.root.innerHTML,/data-nav="(?:visa|guestvisa)"/,'paused ViSA is not listed for any role');
@@ -86,6 +88,8 @@ test('existing higher school roles retain their previously permitted modules',as
    assert.doesNotMatch(x.root.innerHTML,/sas-preview-locked/,role+' must not see preview locks');
    await x.click('wallet');
    assert.match(x.root.innerHTML,/Mein Guthaben/,role+' wallet remains accessible');
+   await x.click('apps');
+   assert.equal(x.root.innerHTML.includes('data-nav="cardshop"'),roles.operator);
  }
 });
 test('module wrappers render each form only once',async()=>{
