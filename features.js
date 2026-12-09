@@ -62,6 +62,10 @@ function idCard(theme,identity,footer,qr=""){
  '<div class="sas-id-bottom">'+footer+'</div></div>';
 }
 function cardAccountLabel(){return ctx.profile.display_name||"Projektkonto";}
+function cardIdentifierLabel(profile){return profile?.identity_scheme==="number"?"SAS-Nummer":profile?.identity_scheme==="legacy"?"Bürgerkennung":"Projektkonto";}
+function validCardIdentity(identity){
+ return identity?.scheme==="number"&&/^[0-9]{5}$/.test(identity.identifier)||identity?.scheme==="legacy"&&/^SAS-(?:[0-9]{6}|[A-Z2-9]{10})$/.test(identity.identifier);
+}
 function cardRoleLabel(context){
  const role=context.profile?.role;
  if(role==="admin")return "Administration";
@@ -105,16 +109,17 @@ async function downloadCardPdf(context,isCurrent=()=>true){
  if(!window.QRCode)throw Error("QR-Code-Bibliothek nicht verfügbar. Bitte lade die Seite neu.");
  const api=context.api,uid=context.user.id;
  const results=await Promise.all([
-  api.rpc("my_sas_number"),api.rpc("my_student_card_code"),
+  api.rpc("my_sas_identity"),api.rpc("my_student_card_code"),
   api.from("student_cards").select("design").eq("user_id",uid).limit(1),
   api.from("profiles").select("role").eq("id",uid).single(),
   api.rpc("my_school_roles")
  ]);
  if(!isCurrent())return false;
  for(const r of results)if(r.error)throw r.error;
- const [num,code,card,profile,roles]=results.map(r=>r.data);
- if(!/^[0-9]{5}$/.test(String(num||"")))throw Error("Für dein Konto ist noch keine fünfstellige SAS-Nummer hinterlegt.");
- if(typeof code!=="string"||!/^SAS-ID:[0-9a-f]{16}(?:[0-9a-f]{32})?$/i.test(code))throw Error("Kein gültiger permanenter Ausweis-QR-Code verfügbar.");
+ const [identity,legacyCode,card,profile,roles]=results.map(r=>r.data);
+ if(!validCardIdentity(identity))throw Error("Für dein Konto ist keine gültige Kennung hinterlegt.");
+ const num=identity.identifier,code=identity.scheme==="number"?num:legacyCode;
+ if(identity.scheme==="legacy"&&(typeof code!=="string"||!/^SAS-ID:[0-9a-f]{16}(?:[0-9a-f]{32})?$/i.test(code)))throw Error("Kein gültiger permanenter Ausweis-QR-Code verfügbar.");
  if(profile?.role==="admin")throw Error("Für Verwaltungskonten gibt es keinen Schülerausweis.");
  const role=cardRoleLabel({profile,schoolRoles:roles});
  const design=card?.[0]?.design||"classic";
@@ -155,7 +160,7 @@ async function downloadCardPdf(context,isCurrent=()=>true){
  text("Roth Vegas",14.5,9.7,4.6,"#ffffff",700,35);
  text("SCHÜLERAUSWEIS",56,7.7,2.1,"#ffefba",700,25);
  text("SCHULE ALS STAAT",56,10.6,2.1,"#ffefba",700,25);
- text("SAS-NUMMER",4.4,22,2.6,colors[1],700,43);
+ text(identity.scheme==="number"?"SAS-NUMMER":"BÜRGERKENNUNG",4.4,22,2.6,colors[1],700,43);
  text(num,4.4,30.1,7.1,colors[1],700,43);
  text("ROLLE",4.4,36,2.6,colors[1],700,43);
  text(role,4.4,42,4.1,colors[1],700,43);
@@ -188,21 +193,21 @@ function renderId(){
 const c=data[0],design=c?.design||"classic",theme=cardTheme(design),name=cardAccountLabel();
 return wrap(current,
  box("Mein digitaler Schülerausweis",idCard(theme,
- '<small>'+(/^[0-9]{5}$/.test(name)?'SAS-Nummer':'Projektkonto')+'</small><h2>'+escapeHtml(name)+'</h2><small>Rolle</small><p class="rot-id-role"><strong>'+escapeHtml(cardRoleLabel(ctx))+'</strong></p>',
+ '<small>'+cardIdentifierLabel(ctx.profile)+'</small><h2>'+escapeHtml(name)+'</h2><small>Rolle</small><p class="rot-id-role"><strong>'+escapeHtml(cardRoleLabel(ctx))+'</strong></p>',
  '<span>GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span>',
  '<div class="sas-id-inline-qr" id="sas-permanent-card-qr" role="img" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div>')
- +msg("Der Ausweis zeigt deine fünfstellige SAS-Nummer, sofern sie bereits zugeordnet ist. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
+ +msg("Der Ausweis zeigt bei Schülerkonten die fünfstellige SAS-Nummer und bei Personal die bisherige Bürgerkennung. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
  +'<div class="sas-role-chips"><strong>Deine Berufe:</strong> '+((ctx.schoolRoles?.jobs||[]).length?
    (ctx.schoolRoles.jobs||[]).map(j=>badge(j.label)).join(""):'<span class="sas-note">Noch keine Berufe zugewiesen</span>')+'</div>'
  +(idDesignUnavailable?'<div role="status">'+msg("Dein Design konnte nicht geladen werden. Der Ausweis verwendet vorübergehend das Standarddesign.")+btn("Design erneut laden","reload")+'</div>':form("card",'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Roth Vegas (Standard)","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Design speichern"))),
- headerActions((/^[0-9]{5}$/.test(ctx.profile.sas_number||"")?btn("Ausweis als PDF herunterladen","id-download-pdf"):"")+linkPage("Design-Galerie","gallery")+(ctx.schoolRoles?.operator&&ctx.profile?.role!=="admin"?linkPage("3D-Ausweis bestellen","cardshop"):""))+
+ headerActions((["number","legacy"].includes(ctx.profile.identity_scheme)?btn("Ausweis als PDF herunterladen","id-download-pdf"):"")+linkPage("Design-Galerie","gallery")+(ctx.schoolRoles?.operator&&ctx.profile?.role!=="admin"?linkPage("3D-Ausweis bestellen","cardshop"):""))+
  box("Schülerausweis verwenden",'<p class="sas-note">Zeige den passenden QR-Code am Kontrollpunkt oder an der Guthabenausgabe.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+(/^[0-9]{5}$/.test(ctx.profile.sas_number||"")?btn("QR für lokale Admin-App","id-local-qr"):"")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle oben den passenden QR-Code.</span></div>'));
 }
 function renderGallery(){
  const currentDesign=data[0]?.design||"classic";
  return wrap(current,box("Designs für deinen Schülerausweis",'<p class="sas-note">Die Vorschau verwendet die Angaben aus deinem Bürgerkonto.</p><div class="sas-design-grid">'
  +["classic","blue","forest","mono","custom:#4c8c69"].map(v=>'<article class="sas-design-tile">'+idCard(cardTheme(v),
- '<small>SAS-Nummer</small><h2>'+escapeHtml(cardAccountLabel())+'</h2><small>Rolle</small><p class="rot-id-role"><strong>'+escapeHtml(cardRoleLabel(ctx))+'</strong></p>',
+ '<small>'+cardIdentifierLabel(ctx.profile)+'</small><h2>'+escapeHtml(cardAccountLabel())+'</h2><small>Rolle</small><p class="rot-id-role"><strong>'+escapeHtml(cardRoleLabel(ctx))+'</strong></p>',
  '<span>DESIGNVORSCHAU · PROJEKT 2027</span>')+'<h3>'+escapeHtml({"classic":"Roth Vegas (Standard)","blue":"Blau","forest":"Waldgrün","mono":"Monochrom","custom:#4c8c69":"Eigene Farbe"}[v])+'</h3>'+btn(currentDesign===v?"Aktuell ausgewählt":"Design verwenden","choose-design",v,currentDesign===v?"muted":"primary")+'</article>').join("")+'</div>'));
 }
 function renderVisa(){
@@ -319,7 +324,9 @@ async function loadPersonalQr(screen,context){
  if(!qr)return;
  try{
   if(!window.QRCode)throw Error();
-  const response=await context.api.rpc("my_student_card_code");
+  const identity=await context.api.rpc("my_sas_identity");
+  if(identity.error||!validCardIdentity(identity.data))throw Error();
+  const response=identity.data.scheme==="number"?{data:identity.data.identifier}:await context.api.rpc("my_student_card_code");
   if(response.error||typeof response.data!=="string"||!response.data)throw Error();
   if(!qr.isConnected)return;
   qr.replaceChildren();
@@ -408,7 +415,7 @@ if(action==="id-local-qr"){
  area.replaceChildren();
  new window.QRCode(area,{text:number,width:224,height:224,colorDark:"#000000",colorLight:"#ffffff"});
  const caption=document.createElement("p");caption.className="sas-note";
- caption.textContent="Nur für die lokale Bürgerzuordnung. Kein Zahlungs- oder Anwesenheitsnachweis.";
+ caption.textContent="Öffentliche Kennung für die lokale Zuordnung. Kein Zahlungs- oder Anwesenheitsnachweis ohne gesonderte Prüfung.";
  area.append(caption);
  feedback("Zeige diesen QR-Code in der lokalen Admin-App.");
  return;
