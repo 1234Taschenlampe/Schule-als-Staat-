@@ -58,7 +58,7 @@ return wrap(current,
   +input("Klasse","class_label","text",'maxlength="24" value="'+escapeAttr(c?.class_label||"")+'" '+(identityLocked?"readonly":""))
   +'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Klassisch","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Ausweis speichern")),
  headerActions(linkPage("Design-Galerie","gallery")+linkPage("3D-Ausweis bestellen","cardshop"))+
- box("Schülerausweis verwenden",'<p class="sas-note">Für die Anwesenheitskontrolle und Guthabenausgabe bleiben eigene QR-Funktionen erhalten. Eine separate QR-Schulverifizierung ist nicht mehr vorgesehen.</p><div class="verify-qr-actions">'+btn("Anwesenheit zeigen","id-attendance-qr")+btn("Ausweis für Guthaben zeigen","id-credit-qr")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle eine QR-Funktion.</span></div>'+msg("Die Verwendung der Funktionen erfordert weiterhin die jeweiligen Berechtigungen.")));
+ box("Schülerausweis verwenden",'<p class="sas-note">Für den Einlass wähle „QR für Anwesenheit“. Für eine Gutschrift wähle „QR für Guthabenausgabe“.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" role="status" aria-atomic="true" aria-live="polite"><span class="sas-note">Wähle eine QR-Funktion.</span></div>'+msg("Die Verwendung der Funktionen erfordert weiterhin die jeweiligen Berechtigungen.")));
 }
 function renderGallery(){
  const currentDesign=data[0]?.design||"classic";
@@ -228,13 +228,22 @@ if(action==="navigate"){if(!pages[id]&&!["wallet","pay","register","votes","card
 if(action==="reload"){await refresh();return;}
 if(action==="id-attendance-qr"||action==="id-credit-qr"){
  const rpcName=action==="id-credit-qr"?"my_student_card_code":"create_attendance_pass";
- const response=await api.rpc(rpcName);
- if(response.error)throw response.error;
  const area=target.querySelector("#student-id-qr-code");
  if(!area)throw Error("QR-Code-Bereich nicht gefunden.");
- if(!window.QRCode)throw Error("QR-Code-Bibliothek konnte nicht geladen werden.");
- area.replaceChildren();
- new window.QRCode(area,{text:response.data,width:224,height:224,colorDark:"#20364f",colorLight:"#ffffff"});
+ area.textContent="QR-Code wird erstellt …";
+ let response;
+ try{response=await api.rpc(rpcName);}catch{response=null;}
+ if(!area.isConnected||target.querySelector("#student-id-qr-code")!==area)return;
+ if(!response||response.error||!response.data||!window.QRCode){
+  area.textContent="QR-Code nicht verfügbar. Versuche es erneut.";
+  return;
+ }
+ const graphic=document.createElement("div");
+ graphic.setAttribute("role","img");
+ graphic.setAttribute("aria-label",action==="id-credit-qr"?"QR-Code für Guthabenausgabe":"QR-Code für Anwesenheit");
+ area.replaceChildren(graphic);
+ new window.QRCode(graphic,{text:response.data,width:224,height:224,colorDark:"#20364f",colorLight:"#ffffff"});
+ graphic.removeAttribute("title");
  const caption=document.createElement("p");caption.className="sas-note";
  caption.textContent=action==="id-credit-qr"?"Persönlicher Ausweiscode. Er identifiziert dein Konto, löst selbst keine Zahlung aus.":"Anwesenheitskontrolle: 2 Minuten gültig.";
  area.append(caption);
@@ -285,7 +294,7 @@ here.addEventListener("click",async event=>{
  if(busy)return;
  if(b.dataset.featureAction==="navigate"){try{await handle("navigate",b.dataset.id||"");}catch(e){setError(e);}return;}
  busy=true;b.disabled=true;
- try{await handle(b.dataset.featureAction,b.dataset.id||"");if(!["navigate","place-show","job-open","reload","id-attendance-qr"].includes(b.dataset.featureAction)){await refresh();feedback("Änderung gespeichert.");}}
+ try{await handle(b.dataset.featureAction,b.dataset.id||"");if(!["navigate","place-show","job-open","reload","id-attendance-qr","id-credit-qr"].includes(b.dataset.featureAction)){await refresh();feedback("Änderung gespeichert.");}}
  catch(e){setError(e);}finally{busy=false;b.disabled=false;}
 });
 await refresh();
