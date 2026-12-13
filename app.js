@@ -565,16 +565,31 @@
         " · Fehler: "+(counters.errors||0)+" · Gleichzeitig: "+(data.active||0);
     }catch(e){target.textContent="Diagnose nicht verfügbar: "+(e?.message||"Unbekannter Fehler");}
   }
-  // Suggest only genuine six-digit IDs already available through the admin-only
-  // user directory. No public endpoint, guessed IDs or additional network reads.
+  // Resolve only exact, assigned citizen numbers from the existing admin-only directory.
+  // Legacy aliases are credentials, not citizen numbers. Do not truncate or invent IDs.
+  function supportCitizenNumber(user){
+    return user&&user.role!=="admin"&&typeof user.sas_number==="string"&&/^[0-9]{5}$/.test(user.sas_number)?user.sas_number:null;
+  }
   function supportIdCandidates(value,users){
-    var digits=String(value||"").trim().toUpperCase().replace(/^SAS-/,"");
-    if(!/^[0-9]{2,6}$/.test(digits))return [];
-    return (users||[]).filter(function(u){
-      return u&&u.role!=="admin"&&typeof u.login_id==="string"&&
-        /^SAS-[0-9]{6}$/.test(u.login_id)&&u.login_id.slice(4).startsWith(digits);
-    }).sort(function(a,b){return a.login_id.localeCompare(b.login_id,"de");})
-      .slice(0,10).map(function(u){return u.login_id.slice(4);});
+    var digits=String(value||"").trim();
+    if(!/^[0-9]{2,5}$/.test(digits))return [];
+    var numbers=(users||[]).map(supportCitizenNumber).filter(function(n){return n&&n.startsWith(digits);});
+    return numbers.filter(function(n){return numbers.indexOf(n)===numbers.lastIndexOf(n);}).sort().slice(0,10);
+  }
+  function resolveSupportLookup(value,users){
+    var raw=String(value||"").trim().toUpperCase();
+    if(/^[0-9]{5}$/.test(raw)){
+      var matches=(users||[]).filter(function(u){return supportCitizenNumber(u)===raw;});
+      if(matches.length!==1||typeof matches[0].login_id!=="string"||!/^SAS-(?:[0-9]{6}|[A-Z2-9]{10})$/.test(matches[0].login_id))
+        throw Error("Keine eindeutige Bürgerkennung gefunden. Aktualisiere die Kontenliste.");
+      return {loginId:matches[0].login_id,number:raw};
+    }
+    // Transitional access for personnel without an assigned five-digit number.
+    if(/^[0-9]{6}$/.test(raw))raw="SAS-"+raw;
+    if(!/^SAS-(?:[0-9]{6}|[A-Z2-9]{10})$/.test(raw))throw Error("Bitte eine fünfstellige Bürgerkennung eingeben.");
+    var matches=(users||[]).filter(function(u){return u&&u.role!=="admin"&&u.login_id===raw;});
+    if(matches.length!==1)throw Error("Keine eindeutige Anmeldekennung gefunden.");
+    return {loginId:raw,number:supportCitizenNumber(matches[0])};
   }
   function updateSupportSuggestions(){
     var field=document.getElementById("sas-support-id");
@@ -593,8 +608,8 @@
     var statuses={active:"Aktiv",temporary:"Passwortwechsel ausstehend",inactive:"Gesperrt oder inaktiv",deletion:"Löschung beantragt"};
     var account=supportAccount;
     return header("ADMINISTRATION","Konten & SaS-IT-Support","Schülerkonten anhand der Bürgerkennung finden und bei Bedarf ein vorläufiges Passwort ausgeben.")+
-      '<section class="card"><form id="sas-support-lookup"><div class="form-group"><label for="sas-support-id">Bürgerkennung</label><input class="field" id="sas-support-id" name="login_id" placeholder="123456" maxlength="14" inputmode="numeric" autocapitalize="none" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="sas-support-suggestions" required><div id="sas-support-suggestions" class="sas-support-suggestions" role="group" aria-label="Passende Bürgerkennungen" hidden></div><p class="field-help">Ab zwei Ziffern erscheinen bis zu zehn tatsächlich vorhandene Bürgerkennungen. Ein Tipp auf eine Kennung startet die Kontosuche.</p></div><button type="submit" class="btn primary">Konto suchen</button></form></section>'+
-      (account?'<section class="card" id="sas-support-result"><h2>'+esc(account.login_id)+'</h2><p>'+esc(statuses[account.status])+'</p>'+
+      '<section class="card"><form id="sas-support-lookup"><div class="form-group"><label for="sas-support-id">Bürgerkennung</label><input class="field" id="sas-support-id" name="login_id" placeholder="01234" maxlength="14" inputmode="text" autocapitalize="none" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="sas-support-suggestions" required><div id="sas-support-suggestions" class="sas-support-suggestions" role="group" aria-label="Passende Bürgerkennungen" hidden></div><p class="field-help">Ab zwei Ziffern erscheinen ausschließlich zugewiesene fünfstellige Bürgerkennungen. Für Personal ohne zugewiesene Nummer ist die bisherige Anmeldekennung vorübergehend zulässig.</p></div><button type="submit" class="btn primary">Konto suchen</button></form></section>'+
+      (account?'<section class="card" id="sas-support-result"><h2>'+esc(account.display_number||"Bürgerkennung noch nicht zugewiesen")+'</h2><p>'+esc(statuses[account.status])+'</p>'+
       (!["active","temporary"].includes(account.status)?"":'<form id="sas-support-reset"><fieldset class="sas-legal-fieldset"><legend>Persönliche Identitätsprüfung</legend><label class="sas-legal-check"><input type="checkbox" name="identity_checked" required> <span>Ich habe die Identität der Person vor Ort anhand der geschützten Ausgabeliste der Schule geprüft. Kennung und QR-Code allein reichen dafür nicht aus.</span></label></fieldset><p class="field-help">Nach dem Zurücksetzen muss sich die Person erneut anmelden und ein eigenes Passwort festlegen.</p><button type="submit" class="btn primary">Vorläufiges Passwort erzeugen</button></form>')+'</section>':'');
   }
 
@@ -612,9 +627,9 @@
     return body;
   }
 
-  function showSupportSlip(result){
+  function showSupportSlip(result,number){
     mount(header("ADMINISTRATION","Passwort zurückgesetzt","Übergib das vorläufige Passwort direkt an die geprüfte Person. Nach dem Schließen kannst du es nicht erneut abrufen.")+
-      '<section class="card" id="sas-support-slip"><h2>Roth Vegas · Zugangsdaten</h2><p>Bürgerkennung <strong>'+esc(result.login_id)+'</strong></p><p>Vorläufiges Passwort <strong id="sas-support-secret">'+esc(result.temporary_password)+'</strong></p><p>Melde dich im Schulportal an und lege anschließend dein eigenes Passwort fest.</p><p>'+esc(location.origin)+'</p></section>'+
+      '<section class="card" id="sas-support-slip"><h2>Roth Vegas · Zugangsdaten</h2><p>Bürgerkennung <strong>'+esc(number||"Noch nicht zugewiesen")+'</strong></p><p>Anmeldekennung <strong>'+esc(result.login_id)+'</strong></p><p>Vorläufiges Passwort <strong id="sas-support-secret">'+esc(result.temporary_password)+'</strong></p><p>Melde dich im Schulportal an und lege anschließend dein eigenes Passwort fest.</p><p>'+esc(location.origin)+'</p></section>'+
       '<div class="button-row">'+btn("Passwort kopieren","support-copy")+btn("Übergabezettel drucken","support-print","dark")+btn("Schließen","support-close","dark")+'</div>');
   }
 
@@ -917,7 +932,7 @@
     try{
       if(form.id==="sas-support-lookup"){
         supportAccount=null;
-        try{var lookup=String(data.get("login_id")||"").trim().toUpperCase();if(/^[0-9]{6}$/.test(lookup))lookup="SAS-"+lookup;supportAccount=await supportRequest("lookup",lookup,false);}
+        try{var lookup=resolveSupportLookup(data.get("login_id"),state.users);var found=await supportRequest("lookup",lookup.loginId,false);if(found.login_id!==lookup.loginId)throw Error("Kontozuordnung konnte nicht bestätigt werden.");supportAccount={...found,display_number:lookup.number};}
         finally{render();}
         return;
       }
@@ -925,12 +940,13 @@
         var verified=data.get("identity_checked")==="on";
         if(!supportAccount||!verified)throw Error("Bitte prüfe und bestätige zuerst die Identität.");
         var target=supportAccount.login_id;
+        var supportNumber=supportAccount.display_number;
         supportAccount=null;
         var result;
         try{result=await supportRequest("reset",target,verified);}
         catch(error){render();throw error;}
         if(!result.temporary_password){render();throw Error("Das vorläufige Passwort konnte nicht angezeigt werden.");}
-        if(state.profile?.role==="admin"&&state.page==="itsupport")showSupportSlip(result);
+        if(state.profile?.role==="admin"&&state.page==="itsupport")showSupportSlip(result,supportNumber);
         return;
       }
       if(form.dataset?.action==="review-data-deletion"){
@@ -1126,7 +1142,8 @@
     if(e.target.id==="sas-support-id"){
       state.editing=true;
       // An earlier selection must no longer offer reset buttons after editing the ID.
-      var oldResult=document.getElementById("sas-support-result");
+      supportAccount=null;
+       var oldResult=document.getElementById("sas-support-result");
       if(oldResult)oldResult.hidden=true;
       updateSupportSuggestions();
       return;
