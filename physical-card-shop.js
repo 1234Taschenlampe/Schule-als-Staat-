@@ -3,8 +3,16 @@
 const W=214,H=135,P=.4,labels={vorgemerkt:"Vorgemerkt",in_produktion:"In Produktion",fertig:"Abholbereit",ausgegeben:"Ausgegeben",storniert:"Storniert"};
 const colors=["#e3eeff","#152941"];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let host,api,profile,info,qr,pixels,verified=false,orders=[];
-async function call(name,args={}){const r=await api.rpc(name,args);if(r.error)throw r.error;return r.data;}
+let host,api,profile,info,qr,pixels,verified=false,orders=[],selection=0;
+function current(v){return selection===v&&host?.isConnected!==false;}
+async function call(name,args={}){
+ const v=selection;
+ let r;
+ try{r=await api.rpc(name,args);}catch{r=null;}
+ if(!current(v))return;
+ if(!r||r.error)throw Error("Druckdienst nicht verfügbar. Bitte den Auftragsstatus prüfen.");
+ return r.data;
+}
 function message(s,bad){const el=host?.querySelector("#cardshop-message");if(el){el.textContent=s;el.className="sas-feedback"+(bad?" error":"");}}
 function maskInside(x,y){const r=8;if(x>=r&&x<W-r||y>=r&&y<H-r)return true;const xx=x<r?r-.5:W-r-.5,yy=y<r?r-.5:H-r-.5;return (x-xx)**2+(y-yy)**2<r*r;}
 function getMatrix(code){
@@ -75,7 +83,7 @@ function html(){
  draw();
 }
 async function load(record){if(!record?.name||!/^SAS-[A-Z2-9]{10}$/.test(record.login_id))throw Error("Ausweisdaten fehlen.");qr=getMatrix(record.qr_code);info=record;pixels=makePixels();verified=false;html();}
-async function refreshOrders(){if(profile.role==="admin"){orders=await call("admin_printed_card_orders");if(!Array.isArray(orders))orders=[];}}
+async function refreshOrders(){if(profile.role==="admin"){const v=selection,records=await call("admin_printed_card_orders");if(current(v))orders=Array.isArray(records)?records:[];}}
 function box(mesh,x,y,z,xx,yy,zz){
  const k=mesh.v.length;mesh.v.push([x,y,z],[xx,y,z],[xx,yy,z],[x,yy,z],[x,y,zz],[xx,y,zz],[xx,yy,zz],[x,yy,zz]);
  [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]].forEach(t=>mesh.t.push(t.map(i=>i+k)));
@@ -91,6 +99,7 @@ function geometry(){
 }
 function meshXML(m){return '<mesh><vertices>'+m.v.map(v=>'<vertex x="'+v[0].toFixed(3)+'" y="'+v[1].toFixed(3)+'" z="'+v[2].toFixed(3)+'"/>').join("")+'</vertices><triangles>'+m.t.map(t=>'<triangle v1="'+t[0]+'" v2="'+t[1]+'" v3="'+t[2]+'"/>').join("")+'</triangles></mesh>';}
 async function export3MF(){
+ const v=selection;
  if(profile.role!=="admin"||!verified)throw Error("Die Druckdatei darf nur nach QR-Prüfung exportiert werden.");
  if(!window.JSZip)throw Error("Die 3MF-Bibliothek ist nicht geladen.");
  const g=geometry(),zip=new JSZip();
@@ -99,10 +108,12 @@ async function export3MF(){
  zip.file("_rels/.rels",'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r0" Target="/3D/3dmodel.model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
  zip.file("3D/3dmodel.model",model);
  const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE"});
+ if(!current(v)||!verified)return;
  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="SaS-"+info.login_id+"-3-Schichten.3mf";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
  message("Druckdatei erstellt. Im Slicer 0,2-mm-Schichten, Materialfarben und Drucklage kontrollieren. Vor Serienproduktion reale Scanprobe durchführen.");
 }
 async function verify(){
+ const v=selection;
  if(!window.Html5Qrcode)throw Error("QR-Prüfbibliothek fehlt.");
  // Decode the actual two-colour card pixels, including the quiet zone, not an ideal QR re-render.
  const n=qr.length,q=(n+8)*2,x=W-q-8,y=H-q-13;
@@ -111,38 +122,42 @@ async function verify(){
  const c=document.createElement("canvas");c.width=q*8;c.height=q*8;
  const g=c.getContext("2d");g.imageSmoothingEnabled=false;
  g.drawImage(source,x,y,q,q,0,0,q*8,q*8);
- const b=await new Promise(ok=>c.toBlob(ok,"image/png"));if(!b)throw Error("QR-Bild fehlt.");
+ const b=await new Promise(ok=>c.toBlob(ok,"image/png"));if(!current(v))return;if(!b)throw Error("QR-Bild fehlt.");
  const node=document.createElement("div");node.id="sas-print-qr-check";node.style.cssText="position:fixed;left:-9999px;width:300px;height:300px";document.body.append(node);
  const reader=new Html5Qrcode(node.id);
- try{const value=await reader.scanFile(new File([b],"qr.png",{type:"image/png"}),false);if(value!==info.qr_code)throw Error("QR-Dekodierung stimmt nicht überein.");verified=true;html();message("QR-Code erfolgreich dekodiert. Eine reale Druckprobe muss zusätzlich geprüft werden.");}
+ try{const value=await reader.scanFile(new File([b],"qr.png",{type:"image/png"}),false);if(!current(v))return;if(value!==info.qr_code)throw Error("QR-Dekodierung stimmt nicht überein.");verified=true;html();message("QR-Code erfolgreich dekodiert. Eine reale Druckprobe muss zusätzlich geprüft werden.");}
  finally{try{reader.clear();}catch(_){}node.remove();}
 }
 async function show(ctx){
+ const v=++selection;
+ info=qr=pixels=null;
  host=ctx.target;api=ctx.api;profile=ctx.profile;verified=false;orders=[];host.textContent="Ausweis-Shop lädt …";
  await refreshOrders();
+ if(!current(v))return;
  if(profile.role==="admin"){info=null;pixels=null;html();}
- else await load(await call("my_printed_card_data"));
+ else {const record=await call("my_printed_card_data");if(!current(v))return;await load(record);}
+ if(!current(v))return;
  if(host.dataset.boundCardshop)return;host.dataset.boundCardshop="true";
  host.addEventListener("click",async e=>{
   const b=e.target.closest("#cardshop-request,#cardshop-cancel,#cardshop-check,#cardshop-export,[data-card-open]");
-  if(!b)return;e.preventDefault();b.disabled=true;
+  if(!b||e.currentTarget!==host||!host.isConnected)return;let active=selection;e.preventDefault();b.disabled=true;
   try{
-   if(b.id==="cardshop-request"){const r=await call("request_printed_card");info.status=r.status;await refreshOrders();html();message("Kostenlose Vormerkung gespeichert.");}
-   else if(b.id==="cardshop-cancel"){if(!confirm("Vormerkung stornieren?"))return;await call("cancel_printed_card");info.status="storniert";await refreshOrders();html();message("Vormerkung storniert.");}
+   if(b.id==="cardshop-request"){const r=await call("request_printed_card");if(!current(active))return;info.status=r.status;await refreshOrders();if(!current(active))return;html();message("Kostenlose Vormerkung gespeichert.");}
+   else if(b.id==="cardshop-cancel"){if(!confirm("Vormerkung stornieren?"))return;await call("cancel_printed_card");if(!current(active))return;info.status="storniert";await refreshOrders();if(!current(active))return;html();message("Vormerkung storniert.");}
    else if(b.id==="cardshop-check")await verify();
    else if(b.id==="cardshop-export")await export3MF();
-   else if(b.dataset.cardOpen){if(profile.role!=="admin")throw Error("Nur Admin.");await load(await call("admin_printed_card_data",{p_login_id:b.dataset.cardOpen}));message("Offizielle Ausweisdaten für den Druck geladen.");}
-  }catch(err){message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
+   else if(b.dataset.cardOpen){if(profile.role!=="admin")throw Error("Nur Admin.");active=++selection;verified=false;const record=await call("admin_printed_card_data",{p_login_id:b.dataset.cardOpen});if(!current(active))return;await load(record);if(!current(active))return;message("Offizielle Ausweisdaten für den Druck geladen.");}
+  }catch(err){if(current(active))message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
  });
  host.addEventListener("submit",async e=>{
-  const f=e.target.closest("#cardshop-find");if(!f)return;e.preventDefault();e.stopPropagation();const b=f.querySelector("button");b.disabled=true;
-  try{if(profile.role!=="admin")throw Error("Nur Admin.");const id=String(new FormData(f).get("login")||"").trim().toUpperCase();await load(await call("admin_printed_card_data",{p_login_id:id}));message("Ausweis geladen, bitte QR-Code prüfen.");}
-  catch(err){message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
+  const f=e.target.closest("#cardshop-find");if(!f||e.currentTarget!==host||!host.isConnected)return;let active=selection;e.preventDefault();e.stopPropagation();const b=f.querySelector("button");b.disabled=true;
+  try{if(profile.role!=="admin")throw Error("Nur Admin.");const id=String(new FormData(f).get("login")||"").trim().toUpperCase();active=++selection;verified=false;const record=await call("admin_printed_card_data",{p_login_id:id});if(!current(active))return;await load(record);if(!current(active))return;message("Ausweis geladen, bitte QR-Code prüfen.");}
+  catch(err){if(current(active))message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
  });
  host.addEventListener("change",async e=>{
-  const el=e.target.closest("[data-card-state]");if(!el)return;const old=orders.find(o=>o.login_id===el.dataset.cardState)?.status;
-  try{if(profile.role!=="admin")throw Error("Nur Admin.");await call("admin_printed_card_status",{p_login_id:el.dataset.cardState,p_status:el.value});await refreshOrders();if(info?.login_id===el.dataset.cardState)info.status=el.value;html();message("Auftragsstatus geändert.");}
-  catch(err){el.value=old||"vorgemerkt";message(err.message||String(err),true);}
+  const el=e.target.closest("[data-card-state]");if(!el||e.currentTarget!==host||!host.isConnected)return;const active=selection;const old=orders.find(o=>o.login_id===el.dataset.cardState)?.status;
+  try{if(profile.role!=="admin")throw Error("Nur Admin.");await call("admin_printed_card_status",{p_login_id:el.dataset.cardState,p_status:el.value});if(!current(active))return;await refreshOrders();if(!current(active))return;if(info?.login_id===el.dataset.cardState)info.status=el.value;html();message("Auftragsstatus geändert.");}
+  catch(err){if(!current(active))return;el.value=old||"vorgemerkt";message(err.message||String(err),true);}
  });
 }
 window.SAS_CARD_SHOP={show};
