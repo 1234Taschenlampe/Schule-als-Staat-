@@ -99,17 +99,98 @@
     // Registration never assigns admin rights based solely on a claimed email address.
     return rpc("claim_initial_admin",{});
   }
+  // UX gate only. Database authorization must independently require AAL2.
+  var mfaGate="",mfaDispose=null,authEpoch=0;
+  // Memory only: distinguish duplicate focus notifications from a replaced session.
+  var lastSessionToken=null;
+  function clearMfa(){
+    var dispose=mfaDispose;mfaDispose=null;
+    if(dispose)dispose();
+  }
+  async function checkAdminMfa(){
+    try{
+      var assurance=await api.auth.mfa.getAuthenticatorAssuranceLevel();
+      var factors=await api.auth.mfa.listFactors();
+      var level=assurance.data,all=factors.data?.all;
+      if(assurance.error||factors.error||!Array.isArray(all)||
+         !["aal1","aal2"].includes(level?.currentLevel)||!["aal1","aal2"].includes(level?.nextLevel))return "error";
+      if(level.currentLevel==="aal2")return "";
+      if(all.some(function(f){return f.status==="verified"&&f.factor_type==="totp";}))return "challenge";
+      if(level.nextLevel==="aal2"||all.some(function(f){return f.status==="verified";}))return "error";
+      return ""; // Setup remains optional until the first verified factor.
+    }catch(_){return "error";}
+  }
+  function mountAdminMfa(mode){
+    var host=document.getElementById("sas-admin-mfa"),epoch=authEpoch,id=state.user.id;
+    function current(){return epoch===authEpoch&&state.user?.id===id&&host.isConnected;}
+    function unavailable(){
+      host.innerHTML='<h2>Zwei-Faktor-Anmeldung nicht verfügbar</h2><p>Bitte versuche es erneut.</p>'+
+        '<button type="button" class="btn" id="sas-mfa-retry">Erneut versuchen</button> '+btn("Abmelden","logout");
+      host.querySelector("#sas-mfa-retry").onclick=function(){location.reload();};
+    }
+    if(mode==="error"||!window.SAS_ADMIN_MFA)return unavailable();
+    try{
+      mfaDispose=window.SAS_ADMIN_MFA.mount({
+        api:api,host:host,mode:mode,isCurrent:current,
+        onSignOut:function(){if(current())return action("logout");},
+        onVerified:async function(){
+          if(!current())return;
+          try{
+            var result=await api.auth.getSession();
+            if(!current())return;
+            if(result.error||result.data.session?.user?.id!==id)throw Error();
+            var assurance=await api.auth.mfa.getAuthenticatorAssuranceLevel();
+            if(!current())return;
+            if(assurance.error||assurance.data?.currentLevel!=="aal2")throw Error();
+            lastSessionToken=result.data.session.access_token||null;
+            state.user=result.data.session.user;
+            clearMfa();mfaGate="loading";render();
+            await fetchData();
+            if(epoch!==authEpoch||state.user?.id!==id)return;
+            if(mode==="challenge")restorePage();
+            render();
+            if(!mfaGate&&mode==="challenge"){
+              if(tutorialCanStart())void window.SAS_TUTORIAL.start(api,id,tutorialOptions());
+              void openDeepLinkedPayment().catch(fail);
+            }
+          }catch(_){
+            if(epoch===authEpoch&&state.user?.id===id){mfaGate="error";render();}
+          }
+        }
+      });
+    }catch(_){unavailable();}
+  }
   async function fetchData(){
     if(!state.user)return;
-    var id=state.user.id;
+    var id=state.user.id,epoch=authEpoch;
+    function current(){return epoch===authEpoch&&state.user?.id===id;}
+    var profile=await api.from("profiles").select("id,role,vote_eligible,school_verified_at").eq("id",id).single();
+    if(!current())return;
+    if(profile.error)throw profile.error;
+    if(!profile.data?.role)throw Error("Profil nicht verfügbar.");
+    var gate=profile.data.role==="admin"?await checkAdminMfa():"";
+    if(!current())return;
+    if(gate){var wasOpen=!!state.profile&&!mfaGate;mfaGate=gate;if(wasOpen)render();return;}
     var rows=await Promise.all([
-      api.from("profiles").select("id,role,vote_eligible,school_verified_at").eq("id",id).single(),
+      profile,
       api.from("wallets").select("balance_cents").eq("user_id",id).single(),
       api.from("wallet_ledger").select("*").order("created_at",{ascending:false}).limit(60),
       api.from("cash_sales").select("*").order("created_at",{ascending:false}).limit(50),
       api.from("payment_requests").select("*").order("created_at",{ascending:false}).limit(50)
     ]);
     rows.forEach(function(row){if(row.error)throw row.error;});
+    var pending={active:state.active};
+    async function read(name,args){
+      if(!current())throw Error("Anmeldung geändert.");
+      return rpc(name,args);
+    }
+    // Publish a complete snapshot only if the original session still owns this request.
+    await fillAccountSnapshot(pending,rows,read);
+    if(!current())return;
+    Object.assign(state,pending);
+    mfaGate="";
+  }
+  async function fillAccountSnapshot(state,rows,rpc){
     state.profile=rows[0].data;state.legalStatus=await rpc('school_legal_status',{});state.deletionStatus=await rpc('my_school_deletion_status',{});if(state.profile){
       state.profile.identity_scheme="unavailable";
       state.profile.sas_number=null;
@@ -130,6 +211,9 @@
     }state.wallet=rows[1].data;state.ledger=rows[2].data||[];state.cash=rows[3].data||[];state.requests=rows[4].data||[];
     if(state.active)state.active=state.requests.find(function(x){return x.id===state.active.id;})||state.active;
     state.schoolRoles=await rpc("my_school_roles",{})||{operator:false,jobs:[]};
+    try{state.taxSettings=await rpc("sas_school_tax_settings",{});}catch(_){state.taxSettings=null;}
+    state.taxSummary=null;
+    if(state.profile.role!=="member"||state.schoolRoles?.operator||state.schoolRoles?.jobs?.length){try{state.taxSummary=await rpc("my_school_tax_summary",{});}catch(_){}}
     state.users=state.profile.role==="admin"?await rpc("admin_list_user_ids",{}):[];
     state.deletionRequests=state.profile.role==="admin"?await rpc("admin_list_school_deletion_requests",{}):[];
     state.polls=state.profile.role==="admin"?await rpc("poll_catalog",{}):[];
@@ -137,7 +221,7 @@
   }
   var refreshPending=false;
   async function refresh(silent){
-    if(!state.user||state.busy||state.scanning||refreshPending)return;
+    if(mfaGate||!state.user||state.busy||state.scanning||refreshPending)return;
     refreshPending=true;
     var requestedPage=state.page;
     try{
@@ -157,9 +241,9 @@
     ["Staat & Mitbestimmung",["votes","laws","parties","courts"]],
     ["Verwaltung",["overlord","register","admincredit","attendance","roles","admin","itsupport","settings"]]
   ];
-  var descriptions={bugreport:"Einen Fehler im Portal melden",cardorders:"Druckaufträge für andere Bürgerkonten verwalten",itsupport:"Schülerkonten finden und Startpasswörter ausgeben",cardshop:"Gedruckten Schülerausweis ansehen und vormerken",applications:"Status deiner Shop-, Raum- und Berufsanträge",updates:"Aktuelle Antragsstände und Veranstaltungen",overlord:"API-Schutz und Serverstatus (Admin)",admincredit:"Schulwährung per Ausweis-QR gutschreiben",workhours:"Arbeitszeit 12.–16. Juli 2027 per QR-Code erfassen",roles:"Schulberufe und Operatorrechte vergeben",attendance:"Anwesenheit per Schülerausweis scannen",home:"Ausweis, Kontostand und Mitteilungen",idcard:"Persönlicher Schülerausweis mit QR-Code",gallery:"Ausweisdesign auswählen",wallet:"Guthaben und Kontobewegungen",pay:"QR-Code scannen und Betrag prüfen",history:"Digitale Buchungen und Bargeld",bulletin:"Aktuelle Bekanntmachungen",blog:"Beiträge aus dem Projekt",events:"Termine und Anmeldungen",lost:"Verlorenes suchen, Gefundenes melden",map:"Schulplan: vier Shops pro Klassenzimmer",rooms:"Raumreservierungen anfragen",shops:"Geschäfte und Kassen",jobs:"Aufgaben finden und sich bewerben",votes:"Aktuelle und abgeschlossene Abstimmungen",laws:"Regeln und Verordnungen nachlesen",parties:"Mitteilungen der Parteien",courts:"Öffentliche Gerichtsbekanntmachungen",register:"Zahlungs-QR und Link erstellen, Bargeld erfassen",admin:"Guthaben, Rollen und Stimmrecht verwalten",settings:"Profil, Passwort und Geräte"};
+  var descriptions={tax:"Steuern, Barabrechnungen und Rückbuchungen verwalten",bugreport:"Einen Fehler im Portal melden",cardorders:"Druckaufträge für andere Bürgerkonten verwalten",itsupport:"Schülerkonten finden und Startpasswörter ausgeben",cardshop:"Gedruckten Schülerausweis ansehen und vormerken",applications:"Status deiner Shop-, Raum- und Berufsanträge",updates:"Aktuelle Antragsstände und Veranstaltungen",overlord:"API-Schutz und Serverstatus (Admin)",admincredit:"Schulwährung per Ausweis-QR gutschreiben",workhours:"Arbeitszeit 12.–16. Juli 2027 per QR-Code erfassen",roles:"Schulberufe und Operatorrechte vergeben",attendance:"Anwesenheit per Schülerausweis scannen",home:"Ausweis, Kontostand und Mitteilungen",idcard:"Persönlicher Schülerausweis mit QR-Code",gallery:"Ausweisdesign auswählen",wallet:"Guthaben und Kontobewegungen",pay:"QR-Code scannen und Betrag prüfen",history:"Digitale Buchungen und Bargeld",bulletin:"Aktuelle Bekanntmachungen",blog:"Beiträge aus dem Projekt",events:"Termine und Anmeldungen",lost:"Verlorenes suchen, Gefundenes melden",map:"Schulplan: vier Shops pro Klassenzimmer",rooms:"Raumreservierungen anfragen",shops:"Geschäfte und Kassen",jobs:"Aufgaben finden und sich bewerben",votes:"Aktuelle und abgeschlossene Abstimmungen",laws:"Regeln und Verordnungen nachlesen",parties:"Mitteilungen der Parteien",courts:"Öffentliche Gerichtsbekanntmachungen",register:"Zahlungs-QR und Link erstellen, Bargeld erfassen",admin:"Guthaben, Rollen und Stimmrecht verwalten",settings:"Profil, Passwort und Geräte"};
   var iconPaths={applications:'M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5',updates:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20h4',overlord:'M4 4h16v16H4z M8 16l3-4 3 2 3-5',guestvisa:"M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5",admincredit:"M12 2v20 M17 6H9a4 4 0 0 0 0 8h6a4 4 0 0 1 0 8H6",myjob:'M3 7h18v14H3z M8 7V3h8v4 M3 12h18',shopmanage:'M3 7h18 M5 7V4h14v3 M5 7v14h14V7 M9 12h6 M9 16h6',workhours:'M12 3v9l4 2 M21 12a9 9 0 1 1-9-9',roles:'M4 6h16 M4 12h16 M4 18h16 M6 8h3 M6 14h3',attendance:'M3 8V4h5 M16 4h5v4 M21 16v5h-5 M8 21H3v-5 M9 12l2 2 4-4',home:'M3 10l9-7 9 7v11H3z M9 21v-8h6v8',idcard:'M3 5h18v14H3z M7 9h3v4H7z M14 9h4 M14 13h4 M7 16h11',gallery:'M4 4h16v16H4z M8 8h3v3H8z M4 16l5-4 4 3 3-2 4 3',visa:'M6 3h12v18H6z M9 7h6 M9 11h6 M9 15h3',wallet:'M3 6h17v14H3z M3 6V4h14 M15 11h6v5h-6z',pay:'M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 10h3v3H8z M14 10h2 M14 14h3 M8 16h3',history:'M3 11a9 9 0 1 1 2 7 M3 4v7h7 M12 7v5l3 2',bulletin:'M4 5h16v14H4z M8 9h8 M8 13h5 M8 19v3 M16 19v3',blog:'M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h5',events:'M4 5h16v16H4z M8 3v4 M16 3v4 M4 10h16 M8 14h2 M14 14h2',lost:'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M15 15l6 6 M7 10h6 M10 7v6',map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',rooms:'M5 3h14v18H5z M9 3v18 M14 12h1',shops:'M3 9l2-6h14l2 6 M3 9v3h18V9 M5 12v9h14v-9 M9 21v-6h6v6',jobs:'M3 7h18v14H3z M8 7V3h8v4 M3 12h18 M10 12v3h4v-3',votes:'M5 4h14v17H5z M8 8l2 2 5-5 M8 14h8 M8 17h5',laws:'M4 4h7v16H4z M13 4h7v16h-7z M7 8h1 M16 8h1',parties:'M8 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M2 21v-3a6 6 0 0 1 12 0v3 M16 4a4 4 0 0 1 0 8 M17 15a5 5 0 0 1 5 5',courts:'M12 3v18 M5 21h14 M4 6h16 M5 6l-3 8h6z M19 6l-3 8h6z',register:'M5 3h14v18H5z M8 6h8v4H8z M8 14h2 M14 14h2 M8 17h2 M14 17h2',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',admin:'M12 3l8 3v6c0 5-8 9-8 9S4 17 4 12V6z M9 12l2 2 4-4',apps:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',lock:'M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4',search:'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14 M15 15l6 6'};
-  navs.push(["apps","Bereiche"],["admin","Administration"],["itsupport","Konten & SaS-IT-Support"]);
+  navs.push(["apps","Bereiche"],["admin","Administration"],["itsupport","Konten & SaS-IT-Support"],["tax","Staatssteuerkonto"]);
   if(bugReportsEnabled())navs.push(["bugreport","Fehler melden"]);
   function icon(id){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(iconPaths[id]||iconPaths.apps)+'"/></svg>';}
   // Launch preview applies to ordinary members only; existing roles keep their permissions.
@@ -175,12 +259,21 @@
   var citizenOnlyPages=new Set(["idcard","gallery","cardshop","wallet","pay","history","myjob","workhours","applications"]);
   var administrationGroups=[
     ["Konten und Rollen",["itsupport","roles","cardorders"]],
-    ["Finanzen und Geschäfte",["admin","register","admincredit","shopmanage","shops"]],
+    ["Finanzen und Geschäfte",["tax","admin","register","admincredit","shopmanage","shops"]],
     ["Schulbetrieb",["attendance","events","rooms","map","bulletin","blog","lost","updates"]],
     ["Staat und Mitbestimmung",["votes","laws","parties","courts","jobs"]],
     ["System",["overlord","settings"]]
   ];
-  function navigationGroups(){var g=isAdminWorkspace()?administrationGroups:groups;return bugReportsEnabled()?g.concat([["Hilfe",["bugreport"]]]):g;}
+  function navigationGroups(){
+    var g=isAdminWorkspace()?administrationGroups:groups;
+    if(!isAdminWorkspace()&&state.schoolRoles?.operator){
+      var operational=["attendance","shopmanage","roles","cardshop"];
+      g=[["Operator-Aufgaben",operational]].concat(groups.map(function(group){
+        return [group[0],group[1].filter(function(id){return !operational.includes(id);})];
+      }));
+    }
+    return bugReportsEnabled()?g.concat([["Hilfe",["bugreport"]]]):g;
+  }
   function roleAllowed(id){
     if(id==="bugreport")return !!(state.user&&state.profile&&bugReportsEnabled());
     var administrator=isAdminWorkspace();
@@ -192,7 +285,7 @@
     if(id==="visa"||id==="guestvisa")return false;
     if(id==="votes"&&!administrator)return false;
     if(id==="cardorders")return administrator&&Boolean(window.SAS_CARD_SHOP);
-    if(id==="overlord"||id==="admincredit"||id==="admin"||id==="itsupport")return administrator;
+    if(id==="overlord"||id==="admincredit"||id==="admin"||id==="itsupport"||id==="tax")return administrator;
     if(id==="register")return adminOrCashier();
     if(id==="roles")return administrator||operator;
     if(id==="attendance")return administrator||operator||Boolean(state.schoolRoles?.can_check_attendance);
@@ -247,11 +340,11 @@
   function appDirectory(){
     return '<div class="page-heading"><h1>Bereiche</h1></div><div class="portal-directory">'+moduleGrid()+'</div>';
   }
-  function searchDialog(){return '<dialog id="portal-search" aria-labelledby="portal-search-title"><div class="dialog-head"><h2 id="portal-search-title">Bereich öffnen</h2><button type="button" class="icon-btn" data-action="close-search" aria-label="Suche schließen">×</button></div><label class="search-field">'+icon("search")+'<input id="module-query" type="search" placeholder="Ausweis, Raum, Veranstaltung …" autocomplete="off" aria-label="Bereiche durchsuchen"></label><div class="dialog-results portal-directory"><div class="sas-global-results" id="sas-global-results" role="status" hidden></div>'+moduleGrid()+'<p class="empty search-empty" hidden>Kein passender Bereich. Versuche einen anderen Suchbegriff.</p></div></dialog>';}
+  function searchDialog(){return '<dialog id="portal-search" aria-labelledby="portal-search-title"><div class="dialog-head"><h2 id="portal-search-title">Bereich öffnen</h2><button type="button" class="icon-btn" data-action="close-search" aria-label="Suche schließen">×</button></div><label class="search-field">'+icon("search")+'<input id="module-query" type="search" placeholder="Bereich suchen …" autocomplete="off" aria-label="Bereiche durchsuchen"></label><div class="dialog-results portal-directory"><div class="sas-global-results" id="sas-global-results" role="status" hidden></div>'+moduleGrid()+'<p class="empty search-empty" hidden>Kein passender Bereich. Versuche einen anderen Suchbegriff.</p></div></dialog>';}
   function mount(content){
     var first=(state.profile&&state.profile.display_name||"S").slice(0,2).toUpperCase();
     root.innerHTML='<a class="skip-link" href="#main-content">Zum Inhalt</a><div class="app-shell"><aside class="sidebar"><a class="brand" href="#home" data-nav="home" aria-label="Roth Vegas – Übersicht"><div class="brand-mark">S/S</div><div><div class="brand-name">Roth Vegas</div><div class="brand-sub">Schule als Staat</div></div></a><nav class="nav-links" aria-label="Hauptnavigation">'+nav(false)+'</nav><div class="sidebar-foot"><button class="sidebar-profile" data-nav="settings"><span class="avatar">'+esc(first)+'</span><span><strong>'+esc(state.profile.display_name)+'</strong><small>'+roleLabel()+'</small></span></button><a class="project-social" href="https://www.instagram.com/schule.als.staat_rng/" target="_blank" rel="noopener noreferrer">Projekt auf Instagram ↗</a></div></aside><div class="main-area"><header class="topbar"><div class="topbar-left"><strong class="topbar-name">Roth Vegas</strong> <span aria-hidden="true">/</span> <b>'+esc(label(state.page))+'</b></div><div class="topbar-right"><button class="search-trigger" data-action="open-search" aria-label="Räume, Shops, Termine und Bereiche durchsuchen">'+icon("search")+'<span>Alles suchen</span><kbd>⌘ K</kbd></button><button class="profile-trigger" data-nav="settings" aria-label="Profil öffnen: '+esc(first)+'"><span class="avatar" aria-hidden="true">'+esc(first)+'</span></button></div></header><main class="content" id="main-content" tabindex="-1">'+content+'</main><footer class="page-footer">Schule als Staat <span>Projektwoche 2027</span></footer></div><nav class="bottom-nav" aria-label="Mobile Hauptnavigation">'+nav(true)+'</nav></div>'+searchDialog();
-    if(state.page==="register")renderQRCode();
+    if(state.page==="register"){renderQRCode();updateTaxPreviews();var cashForm=document.getElementById("cash-form");if(cashForm)updateCashRetry(cashForm);}
   }
   function setup(){
     root.innerHTML='<div class="welcome"><section class="welcome-side" style="margin:auto;max-width:600px"><div class="login-box">'+
@@ -262,7 +355,7 @@
     return '<span class="roth-flag" role="img" aria-label="Flagge von Roth Vegas: grün und weiß mit Adler und Lorbeerkranz"></span>';
   }
   function login(){
-    root.innerHTML='<div class="welcome"><section class="welcome-left welcome-login-brand"><div class="welcome-project"><div><div class="eyebrow">Schule als Staat</div><div class="welcome-hero">Roth Vegas</div><p class="welcome-sub">12.–16. Juli 2027 · RNG Wangen</p></div>'+projectFlag()+'</div><a href="https://www.instagram.com/schule.als.staat_rng/" class="project-social" target="_blank" rel="noopener noreferrer" aria-label="Schule als Staat auf Instagram öffnen">Instagram · @schule.als.staat_rng ↗</a></section><section class="welcome-side"><div class="login-box">'+header("DEIN ZUGANG","Anmelden","Deine Bürgerkennung und dein Passwort genügen.")+'<form id="password-login-form"><div class="form-group"><label for="account-email">Benutzerkennung</label><input class="field" type="text" autocomplete="username" name="email" id="account-email" autocapitalize="none" spellcheck="false" placeholder="SAS-123456" maxlength="160" required><p class="field-help">Verwaltungskonten können hier ihre E-Mail-Adresse eingeben.</p></div><div class="form-group"><label for="account-password">Passwort</label><span class="sas-password-input"><input class="field" type="password" autocomplete="current-password" name="password" id="account-password" maxlength="200" required><button type="button" class="sas-password-toggle" data-password-toggle="account-password" aria-controls="account-password" aria-label="Passwort anzeigen" title="Passwort anzeigen" aria-pressed="false"><svg class="sas-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sas-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.58 5.15A11.8 11.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.03 3.8M6.7 6.7C3.6 8.6 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.37-.9"/><path d="M10 10a3 3 0 0 0 4 4"/></svg></button></span></div><button type="submit" class="btn primary full">Mit Passwort anmelden</button><p class="sas-login-status" id="sas-login-status" role="status" hidden></p><label class="sas-connection-sound"><input type="checkbox" name="connection_sound">Verbindungston beim Anmelden</label></form><p class="field-help">Ein Schülerkonto wird ausschließlich anhand der offiziellen Schulliste ausgegeben. Deine Bürgerkennung und dein Startpasswort erhältst du persönlich. Auch die bisherige längere Kennung funktioniert weiterhin. Bei der ersten Anmeldung oder nach einem Reset legst du ein eigenes Passwort fest.</p><details class="alternate-auth"><summary>Bürgerkennung oder Passwort vergessen?</summary><p class="field-help">Wende dich persönlich an den SaS-IT-Support von Roth Vegas (nicht an den allgemeinen IT-Support der Schule). Bring deinen Schülerausweis mit, falls du ihn hast. Das Team prüft deine Identität und kann deine Bürgerkennung nachschlagen oder dir ein vorläufiges Passwort geben.</p></details><p class="login-footer">Nur für gelistete Bürger und berechtigte Verwaltung. Gib deine Zugangsdaten niemals weiter. Schulwährung kann gegen Euro erworben werden; Guthaben hat damit einen realen finanziellen Bezug.</p></div></section></div>';
+    root.innerHTML='<div class="welcome"><section class="welcome-left welcome-login-brand"><div class="welcome-project"><div><div class="eyebrow">Schule als Staat</div><div class="welcome-hero">Roth Vegas</div><p class="welcome-sub">12.–16. Juli 2027 · RNG Wangen</p></div>'+projectFlag()+'</div><a href="https://www.instagram.com/schule.als.staat_rng/" class="project-social" target="_blank" rel="noopener noreferrer" aria-label="Schule als Staat auf Instagram öffnen">Instagram · @schule.als.staat_rng ↗</a></section><main class="welcome-side" id="main-content"><div class="login-box">'+header("DEIN ZUGANG","Anmelden","Melde dich mit deiner Bürgerkennung und deinem Passwort an.")+'<form id="password-login-form"><div class="form-group"><label for="account-email">Bürgerkennung oder Verwaltungs-E-Mail</label><input class="field" type="text" autocomplete="username" name="email" id="account-email" enterkeyhint="next" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="01234" aria-describedby="account-id-hint" maxlength="160" required><p class="field-help" id="account-id-hint">Gib deine fünfstellige SAS-Nummer ein, einschließlich führender Nullen. Verwaltungskonten können hier ihre E-Mail-Adresse eingeben.</p></div><div class="form-group"><label for="account-password">Passwort</label><span class="sas-password-input"><input class="field" type="password" autocomplete="current-password" name="password" id="account-password" maxlength="200" required><button type="button" class="sas-password-toggle" data-password-toggle="account-password" aria-controls="account-password" aria-label="Passwort anzeigen" title="Passwort anzeigen" aria-pressed="false"><svg class="sas-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sas-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.58 5.15A11.8 11.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.03 3.8M6.7 6.7C3.6 8.6 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.37-.9"/><path d="M10 10a3 3 0 0 0 4 4"/></svg></button></span></div><button type="submit" class="btn primary full">Mit Passwort anmelden</button><p class="sas-login-status" id="sas-login-status" role="status"></p><p class="sas-login-error" id="sas-login-error" role="alert"></p><label class="sas-connection-sound"><input type="checkbox" name="connection_sound">Verbindungston beim Anmelden</label></form><p class="field-help">Ein Schülerkonto wird ausschließlich anhand der offiziellen Schulliste ausgegeben. Deine Bürgerkennung und dein Startpasswort erhältst du persönlich. Gib als Bürger nur die fünf Ziffern ein, ohne „SAS-“ und mit allen Nullen am Anfang. Bei der ersten Anmeldung oder nach einem Reset legst du ein eigenes Passwort fest.</p><details class="alternate-auth"><summary>Bürgerkennung oder Passwort vergessen?</summary><p class="field-help">Wende dich persönlich an den SaS-IT-Support von Roth Vegas (nicht an den allgemeinen IT-Support der Schule). Bring deinen Schülerausweis mit, falls du ihn hast. Das Team prüft deine Identität und kann deine Bürgerkennung nachschlagen oder dir ein vorläufiges Passwort geben.</p></details><p class="login-footer">Nur für gelistete Bürger und berechtigte Verwaltung. Gib deine Zugangsdaten niemals weiter. Schulwährung kann gegen Euro erworben werden; Guthaben hat damit einen realen finanziellen Bezug.</p></div></main></div>';
   }
   function legalReceiptFields(){
     return '<fieldset class="sas-legal-fieldset" aria-describedby="school-legal-help"><legend>Pflichtbestätigungen vor der Nutzung</legend>'+
@@ -359,7 +452,7 @@
   function empty(label){return '<div class="empty">'+label+'</div>';}
   function ledgerRow(x){
     var plus=x.kind==="credit"||x.payee_id===state.user.id;
-    var label=x.kind==="credit"?"Guthaben ausgegeben":plus?"Zahlung erhalten":"Digital bezahlt";
+    var label=x.kind==="credit"?"Guthaben ausgegeben":x.kind==="tax_transfer"?"Steuer an Staatskonto":x.kind==="tax_return"?"Steuererstattung":x.kind==="sale_refund"?(plus?"Kauf erstattet":"Kauf rückgebucht"):x.kind==="test_reset"?"Testguthaben zurückgesetzt":plus?"Zahlung erhalten":"Digital bezahlt";
     return '<div class="list-item"><div class="circle-icon">'+(plus?"+":"−")+'</div><div class="item-main"><div class="item-title">'+label+'</div><div class="item-meta">'+time(x.created_at)+(x.note?" · "+esc(x.note):"")+'</div></div><div class="item-amount '+(plus?"pos":"neg")+'">'+(plus?"+":"−")+cashFmt(x.amount_cents)+'</div></div>';
   }
   function latest(max){
@@ -420,8 +513,8 @@
     var r=state.invoice;if(!r)return "";
     return '<section class="card payment-invoice" id="payment-invoice" tabindex="-1" aria-labelledby="invoice-title">'+
       '<div class="card-header"><h2 id="invoice-title">Zahlung prüfen</h2><span class="pill blue">Noch nicht bezahlt</span></div>'+
-      '<p class="small muted">Betrag</p><div class="fancy-number">'+cashFmt(r.amount_cents)+'</div>'+
-      '<div class="confirm-line"><span>Empfänger</span><b>'+esc(/^SAS-[0-9]{6}$/.test(r.cashier_name||"")?r.cashier_name:"Schulkasse")+'</b></div>'+
+      '<p class="small muted">Endbetrag</p><div class="fancy-number">'+cashFmt(r.amount_cents)+'</div>'+taxBreakdown(r)+
+      '<div class="confirm-line"><span>Empfänger</span><b>'+esc(/^[0-9]{5}$/.test(r.cashier_name||"")?r.cashier_name:"Schulkasse")+'</b></div>'+
       '<div class="confirm-line"><span>Beschreibung</span><b>'+esc(r.note||"Kassenzahlung")+'</b></div>'+
       '<p class="details">Prüfe Betrag und Empfänger. Erst wenn du bestätigst, wird der Betrag von deinem Guthaben abgezogen. Die Schulwährung kann mit Euro erworben worden sein.</p>'+
       '<div class="button-row">'+btn("Zahlung verbindlich bestätigen","confirm")+' '+btn("Abbrechen","cancel","pay-secondary")+'</div></section>';
@@ -478,18 +571,84 @@
     return '<section class="card payment-request-result" id="active-payment" tabindex="-1" aria-labelledby="active-payment-title">'+
       '<div class="card-header"><h2 id="active-payment-title">Dein Zahlungs-QR</h2><span class="pill '+(paid?"green":available?"blue":"")+'">'+status+'</span></div>'+
       '<div class="grid two payment-grid">'+(available?'<div class="code-panel"><div id="qr-output" role="img" aria-label="QR-Code zur Zahlungsanforderung"></div></div>':"")+
-      '<div><p class="small muted">Angeforderter Betrag</p><div class="fancy-number">'+cashFmt(r.amount_cents)+'</div>'+
+      '<div><p class="small muted">Angeforderter Endbetrag</p><div class="fancy-number">'+cashFmt(r.amount_cents)+'</div>'+taxBreakdown(r)+
       '<p class="details">Zweck: '+esc(r.note||"Kassenzahlung")+(r.expires_at?'<br>Gültig bis '+time(r.expires_at):"")+'</p>'+
-      info(paid?"Betrag digital gutgeschrieben.":available?"Der Kunde scannt und bestätigt die Zahlung auf seinem Gerät.":"Erstelle einen neuen QR-Code, falls noch bezahlt werden soll.")+
+      info(paid?"Nettobetrag gutgeschrieben; Steuer automatisch abgeführt.":available?"Der Kunde scannt und bestätigt die Zahlung auf seinem Gerät.":"Erstelle einen neuen QR-Code, falls noch bezahlt werden soll.")+
       (available?'<label for="active-pay-link" class="small">Zahlungslink</label><input class="field payment-link" id="active-pay-link" readonly value="'+esc(link)+'"><div class="button-row">'+btn("Link kopieren","copy","pay-secondary")+' '+btn("Zahlungsstatus prüfen","payment-status","pay-secondary")+'</div>'+nfcControls("write"):"")+
       '</div></div></section>';
   }
-  function register(){
-    return header("KASSE","Zahlung anfordern","Erstelle einen QR-Code mit Betrag. Du kannst denselben Zahlungslink auch kopieren.")+
-      activeCard()+'<div class="grid two payment-grid"><section class="card"><div class="card-header"><h2>'+(state.active?"Neuen QR-Code erstellen":"QR-Code erstellen")+'</h2><span class="module-icon">'+icon("register")+'</span></div>'+
-      '<form id="request-form"><div class="form-group"><label for="req-amount">Betrag in '+esc(units)+'</label><input class="field" name="amount" id="req-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"></div><div class="form-group"><label for="req-note">Beschreibung (optional)</label><input class="field" name="note" id="req-note" maxlength="140" placeholder="z. B. Mittagessen"></div><button type="submit" class="btn primary full">Zahlungs-QR erstellen</button></form><p class="field-help">Das Guthaben wird erst nach Bestätigung durch den Kunden umgebucht.</p></section>'+
-      '<section class="card"><details class="cash-disclosure"><summary>Bargeld erfassen</summary><p class="details">Barverkäufe werden getrennt erfasst und ändern kein digitales Guthaben.</p><form id="cash-form"><div class="form-group"><label for="cash-amount">Erhaltener Bargeldbetrag in '+esc(units)+'</label><input class="field" name="amount" id="cash-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"></div><div class="form-group"><label for="cash-note">Beschreibung (optional)</label><input class="field" name="note" id="cash-note" maxlength="140" placeholder="z. B. Getränk"></div><button type="submit" class="btn pay-secondary full">Bargeldumsatz buchen / erneut versuchen</button><p class="field-help">Bei unbestätigter Buchung dieselben Angaben erneut eingeben. Nicht als neue Buchung erfassen.</p></form></details></section></div>';
+  function cashRetryState(){
+    if(!window.SAS_SALE_RETRY||!state.user)return "blocked";
+    try{return window.SAS_SALE_RETRY.has(state.user.id,"cash")?"pending":"ready";}
+    catch(_){return "blocked";}
   }
+  function cashRetryNotice(status){
+    if(status==="pending")return "Buchung unbestätigt. Gib denselben Betrag und dieselbe Beschreibung ein.";
+    if(status==="blocked")return "Buchungen sind in diesem Browserfenster gerade nicht verfügbar.";
+    return "";
+  }
+  function cashRetryLabel(status){return status==="pending"?"Erneut versuchen":"Bargeldumsatz buchen";}
+  function updateCashRetry(form){
+    var status=cashRetryState(), submit=form.querySelector('button[type="submit"]');
+    submit.disabled=status==="blocked"||(schoolTaxRate(state.taxSettings)===null&&status!=="pending");
+    submit.textContent=cashRetryLabel(status);
+    var note=form.querySelector("#cash-retry-note");if(note)note.textContent=cashRetryNotice(status);
+  }
+
+  function schoolTaxRate(s){
+    if(!s||typeof s.enabled!=="boolean"||!Number.isInteger(s.rate_basis_points)||s.rate_basis_points<0||s.rate_basis_points>10000)return null;
+    return s.enabled?s.rate_basis_points:0;
+  }
+  function schoolTaxOnNet(c,r){return Math.floor((c*r+5000)/10000);}
+  function schoolTaxOnGross(c,r){var d=10000+r;return Math.floor((c*r+Math.floor(d/2))/d);}
+  function schoolTaxLabel(r){return (r/100).toLocaleString("de-DE")+" %";}
+  function taxBreakdown(r){
+    return r&&Number.isInteger(r.tax_net_cents)&&Number.isInteger(r.tax_cents)?'<p class="details">Netto '+cashFmt(r.tax_net_cents)+' · Steuer ('+schoolTaxLabel(r.tax_rate_basis_points||0)+') '+cashFmt(r.tax_cents)+'</p>':"";
+  }
+  function updateTaxPreviews(source){
+    var rate=schoolTaxRate(state.taxSettings),q=document.getElementById("req-amount"),qo=document.getElementById("req-tax-preview"),n=document.getElementById("cash-net-input"),g=document.getElementById("cash-amount"),go=document.getElementById("cash-tax-preview");
+    if(rate===null){if(qo)qo.textContent="Steuersatz nicht verfügbar. Seite neu laden.";if(go)go.textContent="Steuersatz nicht verfügbar. Seite neu laden.";return;}
+    if(q&&qo){try{var v=amount(q.value),t=schoolTaxOnNet(v,rate);qo.textContent="Netto "+cashFmt(v)+" + Steuer "+cashFmt(t)+" = Endpreis "+cashFmt(v+t);}catch(_){qo.textContent="Steueraufschlag: "+schoolTaxLabel(rate)+". Nettobetrag eingeben.";}}
+    if(n&&g&&source==="cash-net-input"){try{var v=amount(n.value);g.value=((v+schoolTaxOnNet(v,rate))/100).toFixed(2).replace(".",",");}catch(_){g.value="";}}else if(n&&source==="cash-amount"){n.value="";}
+    if(g&&go){try{var v=amount(g.value),t=schoolTaxOnGross(v,rate);go.textContent="Endbetrag "+cashFmt(v)+" · Netto "+cashFmt(v-t)+" · enthaltene Steuer "+cashFmt(t);}catch(_){go.textContent="Tatsächlich erhaltenen Endbetrag eingeben.";}}
+  }
+  function register(){
+    var rate=schoolTaxRate(state.taxSettings),cs=cashRetryState(),s=state.taxSummary;
+    return header("KASSE","Zahlung anfordern","Netto + Steuer ergibt den Endpreis. QR-Zahlungen erst nach Kundenfreigabe.")+
+      (s?'<section class="card"><h2>Meine Steuerabrechnung</h2><p class="details">Digital abgeführt: '+cashFmt(s.digital_tax_cents)+' · Barsteuer offen: '+cashFmt(s.cash_due_cents)+' · Erstattung offen: '+cashFmt(s.cash_return_due_cents)+'</p></section>':"")+
+      activeCard()+'<div class="grid two payment-grid"><section class="card"><div class="card-header"><h2>QR-Code erstellen</h2><span class="module-icon">'+icon("register")+'</span></div><form id="request-form"><div class="form-group"><label for="req-amount">Nettobetrag in '+esc(units)+'</label><input class="field" name="amount" id="req-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"><p class="field-help" id="req-tax-preview" role="status"></p></div><div class="form-group"><label for="req-note">Beschreibung (optional)</label><input class="field" name="note" id="req-note" maxlength="140"></div><button type="submit" class="btn primary full" '+(rate===null?"disabled":"")+'>Zahlungs-QR erstellen</button></form></section>'+
+      '<section class="card"><details class="cash-disclosure"><summary>Bargeld erfassen</summary><p class="details">Barverkäufe verändern kein digitales Guthaben. Die Steuer wird als Verbindlichkeit erfasst.</p><form id="cash-form"><div class="form-group"><label for="cash-net-input">Netto (optional zur Berechnung)</label><input class="field" id="cash-net-input" type="text" inputmode="decimal" maxlength="8" placeholder="0,00"></div><div class="form-group"><label for="cash-amount">Tatsächlich erhaltener Endbetrag (brutto)</label><input class="field" name="amount" id="cash-amount" type="text" inputmode="decimal" maxlength="8" required placeholder="0,00"><p class="field-help" id="cash-tax-preview" role="status"></p></div><div class="form-group"><label for="cash-note">Beschreibung / Papierbelegnummer</label><input class="field" name="note" id="cash-note" maxlength="140"></div><button type="submit" class="btn pay-secondary full" '+(cs==="blocked"||(rate===null&&cs!=="pending")?"disabled":"")+'>'+cashRetryLabel(cs)+'</button><p class="field-help" id="cash-retry-note">'+esc(cashRetryNotice(cs))+'</p></form></details></section></div>';
+  }
+  function mountTaxAdmin(){
+    var target=document.getElementById("school-tax-admin"),actor=state.user?.id,offset=0,limit=100,data,busy=false;
+    if(!target||!actor||!isAdminWorkspace())return;
+    function current(){return target.isConnected&&state.page==="tax"&&state.user?.id===actor&&isAdminWorkspace();}
+    function message(t,error){var el=target.querySelector("#school-tax-message");if(el){el.textContent=String(t);el.className="field-help"+(error?" error":"");}else if(current())target.textContent=String(t);}
+    function status(r){return r.method==="qr"?(r.refunded?"Erstattet":"Digital abgeführt"):r.refunded?(r.remitted&&!r.returned?"Barsteuer zurückzuzahlen":"Erstattet"):r.remitted?"Barsteuer abgeführt":r.tax_cents>0?"Barsteuer offen":"Keine Steuer";}
+    function draw(){
+      if(!current())return;var t=data.totals||{},s=data.settings||{},rs=data.records||[];
+      target.innerHTML='<div class="grid two">'+[["Digitales Staatssteuerkonto",t.digital_cents],["Physisch erhaltene Barsteuer",t.cash_received_cents],["Offene Barsteuer",t.cash_due_cents],["Barsteuer zurückzuzahlen",t.cash_return_due_cents]].map(function(c){return '<section class="card"><p class="small muted">'+esc(c[0])+'</p><div class="stat-value">'+cashFmt(c[1])+'</div></section>';}).join("")+'</div>'+
+        '<section class="card"><h2>Steuerkonfiguration</h2><p class="details">Neue Buchungen: Aufschlag auf den Nettopreis. Vorhandene Belege behalten ihren Satz.</p><div class="form-group"><label for="tax-rate">Steuersatz (%)</label><input class="field" id="tax-rate" type="number" min="0" max="100" step="0.01" value="'+esc(Number(s.rate_basis_points||0)/100)+'"></div><label class="sas-legal-check"><input id="tax-enabled" type="checkbox" '+(s.enabled?"checked":"")+'> Steuer aktiv</label><div class="button-row"><button type="button" class="btn primary" data-tax-action="save">Speichern</button><button type="button" class="btn dark" data-tax-action="reload">Aktualisieren</button></div></section>'+
+        '<section class="card"><h2>Steuerjournal und Barabrechnung</h2><p class="details">Barsteuer erst nach tatsächlicher Übergabe abrechnen. Erstattungen werden als Gegenbuchungen erfasst.</p><div class="button-row"><button type="button" class="btn primary" data-tax-action="remit">Ausgewählte Barsteuer erhalten</button><button type="button" class="btn dark" data-tax-action="return">Ausgewählte Barsteuer zurückgezahlt</button></div><div class="table-wrap"><table class="simple-table"><thead><tr><th>Auswahl</th><th>Geschäft / Beleg</th><th>Art</th><th>Endbetrag</th><th>Netto</th><th>Steuer</th><th>Status</th><th>Aktion</th></tr></thead><tbody>'+
+        (rs.length?rs.map(function(r){var eligible=r.method==="cash"&&r.tax_cents>0&&(!r.refunded&&!r.remitted||r.refunded&&r.remitted&&!r.returned);return '<tr><td>'+(eligible?'<input type="checkbox" data-tax-select="'+esc(r.id)+'" aria-label="Steuerbeleg auswählen">':"–")+'</td><td><strong>'+esc(r.shop_name)+'</strong><br><span class="small">'+esc(r.cashier)+' · '+esc(time(r.created_at))+'<br>'+esc(r.id)+'</span></td><td>'+(r.method==="cash"?"Bar":"QR")+'</td><td>'+cashFmt(r.gross_cents)+'</td><td>'+cashFmt(r.net_cents)+'</td><td>'+cashFmt(r.tax_cents)+'<br>'+schoolTaxLabel(r.rate_basis_points)+'</td><td>'+esc(status(r))+'</td><td>'+(!r.refunded?'<button type="button" class="btn dark" data-tax-action="refund" data-tax-id="'+esc(r.id)+'">Erstatten</button>':"–")+'</td></tr>';}).join(""):'<tr><td colspan="8">Noch keine Steuerbuchungen.</td></tr>')+
+        '</tbody></table></div><div class="button-row"><button type="button" class="btn dark" data-tax-action="prev" '+(offset===0?"disabled":"")+'>Zurück</button><span class="small">'+(rs.length?offset+1:0)+'–'+(offset+rs.length)+' von '+Number(t.count||0)+'</span><button type="button" class="btn dark" data-tax-action="next" '+(offset+rs.length>=Number(t.count||0)?"disabled":"")+'>Weiter</button></div><p id="school-tax-message" class="field-help" role="status"></p></section>';
+    }
+    async function load(){var r=await rpc("admin_school_tax_overview",{p_limit:limit,p_offset:offset});if(!current())return;if(!r||!r.settings||!Array.isArray(r.records))throw Error("Steuerjournal nicht verfügbar.");data=r;state.taxSettings=r.settings;draw();}
+    target.addEventListener("click",async function(e){
+      var b=e.target.closest("[data-tax-action]");if(!b||busy||!current())return;e.preventDefault();e.stopPropagation();
+      var a=b.dataset.taxAction,fn,args,ok="";
+      try{
+        if(a==="prev")offset=Math.max(0,offset-limit);else if(a==="next")offset+=limit;
+        else if(a==="save"){var raw=target.querySelector("#tax-rate").value,v=Number(raw),enabled=target.querySelector("#tax-enabled").checked;if(!/^\d{1,3}(?:\.\d{1,2})?$/.test(raw)||v>100||(enabled&&v===0))throw Error("Ungültiger Steuersatz.");if(!confirm("Steuer auf "+(enabled?v+" %":"deaktiviert")+" setzen?"))return;fn="admin_set_school_tax";args={p_enabled:enabled,p_rate_basis_points:Math.round(v*100)};ok="Steuereinstellung gespeichert.";}
+        else if(a==="refund"){var r=data.records.find(function(x){return x.id===b.dataset.taxId;});if(!r||r.refunded||!confirm("Vollständig erstatten: "+cashFmt(r.gross_cents)+"?"))return;var cash=r.method==="cash"&&confirm("Wurde der volle Bargeldbetrag tatsächlich zurückgegeben?");if(r.method==="cash"&&!cash)return;var reason=prompt("Grund der Rückbuchung (3–200 Zeichen):");if(reason===null)return;if(reason.trim().length<3||reason.trim().length>200)throw Error("Ungültiger Grund.");var restock=!!r.shop_id&&confirm("Zurückgegebene Artikel wieder dem Lager gutschreiben?");fn="admin_school_tax_refund";args={p_record_id:r.id,p_reason:reason,p_cash_returned:cash,p_restock:restock};ok="Erstattung erfasst.";}
+        else if(a==="remit"||a==="return"){var ids=Array.from(target.querySelectorAll("[data-tax-select]:checked"),function(el){return el.dataset.taxSelect;});var rs=data.records.filter(function(r){return ids.includes(r.id);});if(!rs.length||rs.some(function(r){return r.method!=="cash"||r.tax_cents<=0||(a==="remit"?(r.refunded||r.remitted):(!r.refunded||!r.remitted||r.returned));}))throw Error("Nur passende offene Belege auswählen.");var sum=rs.reduce(function(n,r){return n+r.tax_cents;},0);if(!confirm((a==="remit"?"Tatsächlich physisch erhalten: ":"Tatsächlich physisch zurückgezahlt: ")+cashFmt(sum)+"?"))return;var note=prompt("Abrechnungsnotiz / Belegnummer:");if(note===null)return;if(note.trim().length<3||note.trim().length>200)throw Error("Ungültige Notiz.");fn="admin_school_tax_cash_settle";args={p_record_ids:ids,p_action:a,p_note:note};ok="Barabrechnung dokumentiert.";}
+        else if(a!=="reload")return;
+        busy=true;state.busy=true;b.disabled=true;if(fn)await rpc(fn,args);if(current()){await load();if(ok)message(ok,false);}
+      }catch(err){if(current())message(err.message||String(err),true);}finally{busy=false;state.busy=false;if(b.isConnected)b.disabled=false;}
+    });
+    target.innerHTML='<p class="details">Steuerjournal lädt …</p>';load().catch(function(e){if(current())message("Steuerjournal nicht verfügbar: "+(e.message||String(e)),true);});
+  }
+
   function renderQRCode(){
     var node=document.getElementById("qr-output");
     if(!node||!state.active)return;
@@ -501,11 +660,11 @@
   }
   function historyPage(){
     var ledger=latest();
-    var cashRows=state.cash.map(function(r){return '<tr><td>'+time(r.created_at)+'</td><td>'+esc(r.note||"Bargeld")+'</td><td>'+cashFmt(r.amount_cents)+'</td></tr>';}).join("");
+    var cashRows=state.cash.map(function(r){return '<tr><td>'+time(r.created_at)+'</td><td>'+esc(r.note||"Bargeld")+'</td><td>'+cashFmt(r.amount_cents)+'</td><td>'+cashFmt(r.tax_cents||0)+'</td></tr>';}).join("");
     var reqRows=state.requests.map(function(r){return '<div class="list-item"><div class="item-main"><div class="item-title">'+cashFmt(r.amount_cents)+' · '+esc(r.note||"Kassenzahlung")+'</div><div class="item-meta">'+time(r.created_at)+'</div></div><span class="pill '+(r.status==="paid"?"green":"")+'">'+(r.status==="paid"?"Bezahlt":new Date(r.expires_at)<new Date()?"Abgelaufen":"Offen")+'</span></div>';}).join("");
     return header("BUCHUNGEN","Verlauf","Digitale Transaktionen und Bargeldumsätze sind separat dokumentiert.")+
       '<section class="card"><div class="card-header"><h2>Digitales Konto</h2></div>'+ledger+'</section>'+
-      (adminOrCashier()?'<h2 class="section-title">Bargeldumsätze</h2><section class="card">'+(cashRows?'<div class="table-wrap"><table class="simple-table"><thead><tr><th>Zeit</th><th>Beschreibung</th><th>Betrag</th></tr></thead><tbody>'+cashRows+'</tbody></table></div>':empty("Keine Bargeldumsätze."))+'</section><h2 class="section-title">QR-Anforderungen</h2><section class="card">'+(reqRows?'<div class="list">'+reqRows+'</div>':empty("Keine QR-Anforderungen."))+'</section>':"");
+      (adminOrCashier()?'<h2 class="section-title">Bargeldumsätze</h2><section class="card">'+(cashRows?'<div class="table-wrap"><table class="simple-table"><thead><tr><th>Zeit</th><th>Beschreibung</th><th>Endbetrag</th><th>Steuer</th></tr></thead><tbody>'+cashRows+'</tbody></table></div>':empty("Keine Bargeldumsätze."))+'</section><h2 class="section-title">QR-Anforderungen</h2><section class="card">'+(reqRows?'<div class="list">'+reqRows+'</div>':empty("Keine QR-Anforderungen."))+'</section>':"");
   }
   function votesPage(){
     var polls=state.polls||[];
@@ -565,10 +724,11 @@
         " · Fehler: "+(counters.errors||0)+" · Gleichzeitig: "+(data.active||0);
     }catch(e){target.textContent="Diagnose nicht verfügbar: "+(e?.message||"Unbekannter Fehler");}
   }
-  // Resolve only exact, assigned citizen numbers from the existing admin-only directory.
-  // Legacy aliases are credentials, not citizen numbers. Do not truncate or invent IDs.
-  function supportCitizenNumber(user){
-    return user&&user.role!=="admin"&&typeof user.sas_number==="string"&&/^[0-9]{5}$/.test(user.sas_number)?user.sas_number:null;
+  // Use only assigned five-digit citizen numbers in the admin-only directory.
+  // The legacy alias remains the transport identifier until the backend cutover.
+  var supportLookupSequence=0;
+  function supportCitizenNumber(u){
+    return u&&u.role!=="admin"&&typeof u.sas_number==="string"&&/^[0-9]{5}$/.test(u.sas_number)?u.sas_number:null;
   }
   function supportIdCandidates(value,users){
     var digits=String(value||"").trim();
@@ -582,6 +742,9 @@
     var matches=(users||[]).filter(function(u){return supportCitizenNumber(u)===raw&&u.login_id===raw;});
     if(matches.length!==1||(users||[]).filter(function(row){return row&&row.login_id===raw;}).length!==1)throw Error("Keine eindeutige Bürgerkennung gefunden. Aktualisiere die Kontenliste.");
     return {loginId:raw,number:raw};
+  }
+  function supportContextMatches(seq,actor){
+    return supportLookupSequence===seq&&state.user?.id===actor&&state.profile?.role==="admin"&&state.page==="itsupport";
   }
   function updateSupportSuggestions(){
     var field=document.getElementById("sas-support-id");
@@ -599,8 +762,8 @@
   function supportPage(){
     var statuses={active:"Aktiv",temporary:"Passwortwechsel ausstehend",inactive:"Gesperrt oder inaktiv",deletion:"Löschung beantragt"};
     var account=supportAccount;
-    return header("ADMINISTRATION","Konten & SaS-IT-Support","Schülerkonten anhand der Bürgerkennung finden und bei Bedarf ein vorläufiges Passwort ausgeben.")+
-      '<section class="card"><form id="sas-support-lookup"><div class="form-group"><label for="sas-support-id">Bürgerkennung</label><input class="field" id="sas-support-id" name="login_id" placeholder="01234" maxlength="5" pattern="[0-9]{5}" inputmode="numeric" autocapitalize="none" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="sas-support-suggestions" required><div id="sas-support-suggestions" class="sas-support-suggestions" role="group" aria-label="Passende Bürgerkennungen" hidden></div><p class="field-help">Ab zwei Ziffern erscheinen ausschließlich zugewiesene fünfstellige Bürgerkennungen. Verwende ausschließlich die zugewiesene fünfstellige SAS-Nummer.</p></div><button type="submit" class="btn primary">Konto suchen</button></form></section>'+
+    return header("ADMINISTRATION","Konten & SaS-IT-Support","Bürgerkonten anhand der fünfstelligen Nummer finden und bei Bedarf ein vorläufiges Passwort ausgeben.")+
+      '<section class="card"><form id="sas-support-lookup"><div class="form-group"><label for="sas-support-id">Bürgerkennung</label><input class="field" id="sas-support-id" name="login_id" placeholder="01234" maxlength="5" pattern="[0-9]{5}" inputmode="numeric" autocapitalize="none" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="sas-support-suggestions" required><div id="sas-support-suggestions" class="sas-support-suggestions" role="group" aria-label="Passende Bürgerkennungen" hidden></div><p class="field-help">Ab zwei Ziffern erscheinen passende fünfstellige Bürgerkennungen. Verwende ausschließlich die zugewiesene fünfstellige SAS-Nummer.</p></div><button type="submit" class="btn primary">Konto suchen</button></form></section>'+
       (account?'<section class="card" id="sas-support-result"><h2>'+esc(account.display_number||"Bürgerkennung noch nicht zugewiesen")+'</h2><p>'+esc(statuses[account.status])+'</p>'+
       (!["active","temporary"].includes(account.status)?"":'<form id="sas-support-reset"><fieldset class="sas-legal-fieldset"><legend>Persönliche Identitätsprüfung</legend><label class="sas-legal-check"><input type="checkbox" name="identity_checked" required> <span>Ich habe die Identität der Person vor Ort anhand der geschützten Ausgabeliste der Schule geprüft. Kennung und QR-Code allein reichen dafür nicht aus.</span></label></fieldset><p class="field-help">Nach dem Zurücksetzen muss sich die Person erneut anmelden und ein eigenes Passwort festlegen.</p><button type="submit" class="btn primary">Vorläufiges Passwort erzeugen</button></form>')+'</section>':'');
   }
@@ -621,7 +784,7 @@
 
   function showSupportSlip(result,number){
     mount(header("ADMINISTRATION","Passwort zurückgesetzt","Übergib das vorläufige Passwort direkt an die geprüfte Person. Nach dem Schließen kannst du es nicht erneut abrufen.")+
-      '<section class="card" id="sas-support-slip"><h2>Roth Vegas · Zugangsdaten</h2><p>Bürgerkennung <strong>'+esc(number||"Noch nicht zugewiesen")+'</strong></p><p>Anmeldekennung <strong>'+esc(result.login_id)+'</strong></p><p>Vorläufiges Passwort <strong id="sas-support-secret">'+esc(result.temporary_password)+'</strong></p><p>Melde dich im Schulportal an und lege anschließend dein eigenes Passwort fest.</p><p>'+esc(location.origin)+'</p></section>'+
+      '<section class="card" id="sas-support-slip"><h2>Roth Vegas · Zugangsdaten</h2><p>Bürgerkennung <strong>'+esc(number||"Noch nicht zugewiesen")+'</strong></p>'+((!number||result.login_id!==number)?'<p>Anmeldekennung <strong>'+esc(result.login_id)+'</strong></p>':'')+'<p>Vorläufiges Passwort <strong id="sas-support-secret">'+esc(result.temporary_password)+'</strong></p><p>Melde dich im Schulportal an und lege anschließend dein eigenes Passwort fest.</p><p>'+esc(location.origin)+'</p></section>'+
       '<div class="button-row">'+btn("Passwort kopieren","support-copy")+btn("Übergabezettel drucken","support-print","dark")+btn("Schließen","support-close","dark")+'</div>');
   }
 
@@ -634,6 +797,7 @@
       ((state.deletionRequests||[]).length?(state.deletionRequests||[]).map(function(q){return '<div class="settings-row"><div><strong>'+esc(q.login_id)+'</strong><p>Beantragt am '+esc(time(q.requested_at))+' · '+esc(q.status)+' · Grund: '+esc(({keine_angabe:"Keine Angabe",datenschutz:"Datenschutzbedenken",nicht_mehr_nutzen:"Nicht mehr nutzen",sonstiges:"Anderer Grund"})[q.reason_code]||"Keine Angabe")+'</p></div>'+(q.status==="beantragt"?'<form data-action="review-data-deletion"><input type="hidden" name="user_id" value="'+esc(q.user_id)+'"><button class="btn dark" type="submit">Prüfung beginnen</button></form>':'')+'</div>';}).join(""):'<p class="field-help">Keine offenen Anträge.</p>')+'</section>';
     if(state.page==="admin")return header("VERWALTUNG","Administration.","Guthaben, Rollen und Stimmrecht für unseren Schulstaat verwalten.")+((state.profile.role==="admin"||state.schoolRoles?.operator)?'<section class="card"><h2>ViSA-Verwaltung</h2><a class="btn dark" href="/visa-vorort.html?view=staff">ViSA-Personal</a></section>':"")+adminPanel+approvePanel+deletionPanel+reportLink();
     return header(state.page==="admin"?"VERWALTUNG":"MEIN BEREICH",state.page==="admin"?"Administration":"Einstellungen",state.page==="admin"?"Berechtigungen und Guthaben für unseren Schulstaat verwalten.":"Dein Profil, dein Passwort und deine Geräte.")+reportLink()+
+      (isAdminWorkspace()?'<section class="card" id="sas-admin-mfa"></section>':"")+
       (allowed("idcard")?'<section class="card"><h2>Schülerausweis drucken</h2><p class="details">Aktueller Ausweis mit Rolle und dauerhaftem QR-Code als PDF im Kreditkartenformat (85,60 × 53,98 mm). Beim Drucken tatsächliche Größe (100 %) wählen.</p>'+btn("Schülerausweis als PDF herunterladen","download-student-card-pdf")+'</section>':"")+
       '<section class="card"><div class="card-header"><h2>Einführung in das Portal</h2><span class="pill blue">Interaktiv</span></div><p class="details">Finde die Funktionen, die für dein Konto freigeschaltet sind. Der Rundgang löst keine Zahlung aus.</p><button class="btn" type="button" data-action="restart-tutorial">Kurzen Rundgang öffnen</button></section>'+
       '<div class="grid two"><section class="card"><h2>Benutzerkonto</h2><div class="divider"></div><div class="settings-row"><div><strong>'+account.label+'</strong><p>'+esc(account.value)+'</p></div>'+(["number","legacy"].includes(state.profile.identity_scheme)?btn("Kennung kopieren","copy-citizen","dark"):'')+'</div><div class="settings-row"><div><strong>Rolle</strong><p>'+roleLabel()+'</p></div></div><div class="divider"></div>'+btn("Abmelden","logout","")+'</section><section class="card"><h2>Kameraberechtigung</h2><div class="divider"></div><p class="details">HTTPS-Status: '+(window.isSecureContext?"Sicherer Kontext":"Unsicherer Kontext")+'. Kamera wird nur auf deinen Wunsch aktiviert und niemals aufgezeichnet.</p>'+btn("Kamerazugriff testen","camera-test")+'<div class="divider"></div><p class="details">Kontoeinheit: '+esc(units)+'. Keine Euro-Bankgutschrift; die Schulwährung kann jedoch mit echten Euro erworben werden.</p></section></div>'+'<section class="card" style="margin-top:20px"><h2>Passwort ändern</h2><p class="field-help">Wähle ein individuelles, mindestens 12 Zeichen langes Passwort. Deine aktuelle Anmeldung muss gültig sein.</p><form id="password-change-form"><div class="form-group"><label for="change-pw">Neues Passwort</label><span class="sas-password-input"><input class="field" type="password" autocomplete="new-password" id="change-pw" name="password" minlength="12" required><button type="button" class="sas-password-toggle" data-password-toggle="change-pw" aria-controls="change-pw" aria-label="Passwort anzeigen" title="Passwort anzeigen" aria-pressed="false"><svg class="sas-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sas-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.58 5.15A11.8 11.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.03 3.8M6.7 6.7C3.6 8.6 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.37-.9"/><path d="M10 10a3 3 0 0 0 4 4"/></svg></button></span></div><div class="form-group"><label for="change-pw-repeat">Passwort wiederholen</label><span class="sas-password-input"><input class="field" type="password" autocomplete="new-password" id="change-pw-repeat" name="repeat" minlength="12" required><button type="button" class="sas-password-toggle" data-password-toggle="change-pw-repeat" aria-controls="change-pw-repeat" aria-label="Passwort anzeigen" title="Passwort anzeigen" aria-pressed="false"><svg class="sas-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sas-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.58 5.15A11.8 11.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.03 3.8M6.7 6.7C3.6 8.6 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.37-.9"/><path d="M10 10a3 3 0 0 0 4 4"/></svg></button></span></div><button type="submit" class="btn dark">Passwort aktualisieren</button></form></section>'+'<section class="card" style="margin-top:20px"><h2>Datenschutz und Datenlöschung</h2><p class="field-help">Du kannst kostenlos und ohne Begründung die Löschung deiner Projektdaten beantragen.</p><p><a href="/datenschutz.html" target="_blank" rel="noopener noreferrer">Datenschutz</a> · <a href="/nutzungsregeln.html" target="_blank" rel="noopener noreferrer">Nutzungsregeln</a></p><button class="btn dark" type="button" data-action="open-deletion">Datenlöschung beantragen</button></section>'+(state.page==="admin"?adminPanel+approvePanel+deletionPanel:"");
@@ -642,9 +806,16 @@
     return '<section class="welcome-side" style="max-width:560px;margin:48px auto"><div class="login-box">'+header("KONTO SICHERN","Neues Passwort festlegen.","Du hast einen Wiederherstellungslink geöffnet. Wähle jetzt ein eigenes Passwort.")+'<form id="password-recovery-form"><div class="form-group"><label for="recovery-pw">Neues Passwort (mindestens 12 Zeichen)</label><span class="sas-password-input"><input class="field" type="password" autocomplete="new-password" id="recovery-pw" name="password" minlength="12" required><button type="button" class="sas-password-toggle" data-password-toggle="recovery-pw" aria-controls="recovery-pw" aria-label="Passwort anzeigen" title="Passwort anzeigen" aria-pressed="false"><svg class="sas-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sas-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.58 5.15A11.8 11.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.03 3.8M6.7 6.7C3.6 8.6 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.37-.9"/><path d="M10 10a3 3 0 0 0 4 4"/></svg></button></span></div><div class="form-group"><label for="recovery-pw-repeat">Passwort wiederholen</label><span class="sas-password-input"><input class="field" type="password" autocomplete="new-password" id="recovery-pw-repeat" name="repeat" minlength="12" required><button type="button" class="sas-password-toggle" data-password-toggle="recovery-pw-repeat" aria-controls="recovery-pw-repeat" aria-label="Passwort anzeigen" title="Passwort anzeigen" aria-pressed="false"><svg class="sas-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="sas-eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.58 5.15A11.8 11.8 0 0 1 12 5c6.5 0 10 7 10 7a15 15 0 0 1-3.03 3.8M6.7 6.7C3.6 8.6 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 4.37-.9"/><path d="M10 10a3 3 0 0 0 4 4"/></svg></button></span></div><button type="submit" class="btn primary full">Neues Passwort speichern</button></form></div></section>';
   }
   function render(){
+    clearMfa();
     if(disposeBugReports){disposeBugReports();disposeBugReports=null;}
     state.editing=false;
     if(!api)return setup();
+    if(state.user&&mfaGate){
+      document.title="Anmeldung · Roth Vegas";
+      if(mfaGate==="loading"){root.textContent="Anmeldung wird geprüft …";return;}
+      root.innerHTML='<section class="welcome-side" style="max-width:560px;margin:48px auto"><div class="login-box" id="sas-admin-mfa"></div></section>';
+      mountAdminMfa(mfaGate);return;
+    }
     if(state.user&&state.deletionStatus?.requested){dataDeletionPendingView();return;}
     if(state.user&&state.showDeletionForm){dataDeletionRequestView();return;}
     if(state.user?.app_metadata?.sas_initial_password===true){rosterFirstLoginView();return;}
@@ -655,6 +826,7 @@
     var views={home:dashboard,wallet:wallet,pay:pay,register:register,history:historyPage,votes:votesPage,settings:settingsPage,apps:appDirectory,admin:settingsPage,itsupport:supportPage,overlord:overlordPage};
     if(!allowed(state.page)){state.page="home";}
     document.title=label(state.page)+" · Roth Vegas";
+    if(state.page==="tax"){mount(header("FINANZEN","Staatssteuerkonto","Digitale Steuer, Bargeld und Rückbuchungen getrennt abrechnen.")+'<div id="school-tax-admin"></div>');mountTaxAdmin();return;}
     if(state.page==="bugreport"){mount('<section class="card" id="sas-bug-reports"></section>');var source=reportContext?.user===state.user.id?reportContext:null;var incident=lastReportError?.user===state.user.id&&lastReportError?.page===source?.page?lastReportError.id:null;disposeBugReports=window.SAS_BUG_REPORTS.mount({host:document.getElementById("sas-bug-reports"),api:api,isAdmin:isAdminWorkspace(),page:source?.page||"home",locationPath:location.pathname,appVersion:document.documentElement.dataset.appVersion,errorId:incident});return;}
     if(state.page==="home"&&(isPreviewMember()||isAdminWorkspace())){mount(dashboard());return;}
     if(state.page==="home"&&window.SAS_PORTAL_EXTRAS){
@@ -724,6 +896,7 @@
     }
     if(!allowed(state.page))state.page="home";
     mount((views[state.page]||dashboard)());
+    if(state.page==="settings"&&isAdminWorkspace())mountAdminMfa("enroll");
   }
   function paymentURL(id){
     var u=new URL(location.href);u.search="";u.hash="";u.searchParams.set("pay",id);return u.href;
@@ -752,7 +925,7 @@
     catch(e){var field=document.getElementById("active-pay-link");if(field){field.focus();field.select();}showToast("Kopieren nicht verfügbar. Wähle im markierten Link „Kopieren“.");}
   }
   async function readActivePayment(id){
-    var row=await api.from("payment_requests").select("id,status,amount_cents,note,expires_at").eq("id",id).single();
+    var row=await api.from("payment_requests").select("id,status,amount_cents,tax_net_cents,tax_cents,tax_rate_basis_points,note,expires_at").eq("id",id).single();
     if(row.error||!row.data)throw Error("Der Zahlungsstatus ist gerade nicht verfügbar.");
     return row.data;
   }
@@ -767,7 +940,7 @@
     state.page="pay";render();focusPayment("payment-invoice");
   }
   async function openDeepLinkedPayment(){
-    if(!deepLink||!state.user)return;
+    if(mfaGate||!deepLink||!state.user)return;
     if(!isPreviewMember())await openInvoice(deepLink);
     else showToast("Zahlungen sind in der Projektvorschau noch nicht freigeschaltet.");
   }
@@ -852,7 +1025,7 @@
   async function navigate(id){if(state.busy||(window.SAS_FEATURES&&window.SAS_FEATURES.isBusy())){showToast("Bitte warte, bis die Änderung gespeichert ist.");return;}if(!allowed(id))return;if(id==="bugreport"&&state.page!==id)reportContext={page:state.page,user:state.user.id};window.SAS_NFC?.cancel();invoiceSequence++;state.invoice=null;await stopScanner();if(window.SAS_ATTENDANCE)await window.SAS_ATTENDANCE.stop();if(window.SAS_WORK_HOURS)await window.SAS_WORK_HOURS.stop();supportAccount=null;state.page=id;rememberPage(id);state.editing=false;render();if(["home","wallet","history","votes"].includes(id))void refresh(true);window.scrollTo(0,0);var main=document.getElementById("main-content");if(main)main.focus({preventScroll:true});}
   function tutorialOptions(){return {previewOnly:isPreviewMember(),pollsOpen:!previewVotingClosed(),canOpen:allowed,auto:!deepLink&&state.page!=="itsupport"&&state.page!=="votes"};}
   function tutorialCanStart(){
-    return state.user&&state.profile&&!state.recovering&&state.user.app_metadata?.sas_initial_password!==true&&
+    return !mfaGate&&state.user&&state.profile&&!state.recovering&&state.user.app_metadata?.sas_initial_password!==true&&
       !state.legalStatus?.needs_acknowledgement&&!state.deletionStatus?.requested&&!state.showDeletionForm&&window.SAS_TUTORIAL;
   }
   window.SAS_TUTORIAL_NAV=function(page){if(allowed(page))return navigate(page);};
@@ -924,21 +1097,28 @@
     try{
       if(form.id==="sas-support-lookup"){
         supportAccount=null;
-        try{var lookup=resolveSupportLookup(data.get("login_id"),state.users);var found=await supportRequest("lookup",lookup.loginId,false);if(found.login_id!==lookup.loginId)throw Error("Kontozuordnung konnte nicht bestätigt werden.");supportAccount={...found,display_number:lookup.number};}
-        finally{render();}
+        var lookupSeq=++supportLookupSequence,lookupActor=state.user?.id;
+        try{
+          var lookup=resolveSupportLookup(data.get("login_id"),state.users);
+          var found=await supportRequest("lookup",lookup.loginId,false);
+          if(!supportContextMatches(lookupSeq,lookupActor))return;
+          if(found.login_id!==lookup.loginId)throw Error("Kontozuordnung konnte nicht bestätigt werden. Bitte aktualisieren.");
+          supportAccount={...found,display_number:lookup.number,actor:lookupActor};
+        }finally{if(supportContextMatches(lookupSeq,lookupActor))render();}
         return;
       }
       if(form.id==="sas-support-reset"){
         var verified=data.get("identity_checked")==="on";
-        if(!supportAccount||!verified)throw Error("Bitte prüfe und bestätige zuerst die Identität.");
-        var target=supportAccount.login_id;
-        var supportNumber=supportAccount.display_number;
+        if(!supportAccount||!verified||supportAccount.actor!==state.user?.id)throw Error("Bitte prüfe und bestätige zuerst die Identität.");
+        var target=supportAccount.login_id,supportNumber=supportAccount.display_number;
+        var resetActor=state.user?.id,resetSeq=++supportLookupSequence;
         supportAccount=null;
         var result;
         try{result=await supportRequest("reset",target,verified);}
         catch(error){render();throw error;}
-        if(!result.temporary_password){render();throw Error("Das vorläufige Passwort konnte nicht angezeigt werden.");}
-        if(state.profile?.role==="admin"&&state.page==="itsupport")showSupportSlip(result,supportNumber);
+        if(!supportContextMatches(resetSeq,resetActor))return;
+        if(!result.temporary_password||result.login_id!==target){render();throw Error("Das vorläufige Passwort konnte nicht sicher angezeigt werden.");}
+        showSupportSlip(result,supportNumber);
         return;
       }
       if(form.dataset?.action==="review-data-deletion"){
@@ -998,6 +1178,7 @@
       }
       if(form.id==="signup-form")throw Error("Eigenständige Registrierung ist deaktiviert. Bürgerkonten vergibt die Schulverwaltung.");
       if(form.id==="password-login-form"){
+         showLoginError(form,"");
          connectionStatus("Anmeldung wird geprüft …");
          if(data.get("connection_sound")==="on")connectionTone();
         var stationName=String(data.get("email")||"").trim().toUpperCase().replace(/^VISA-STATION /,"VISA-STATION-");
@@ -1013,7 +1194,7 @@
         }
          var rawLogin=String(data.get("email")||"").trim().toUpperCase();
          var inputPassword=String(data.get("password")||"");
-         if(/^SAS-[0-9]{6}$/.test(rawLogin)){
+         if(/^[0-9]{5}$/.test(rawLogin)){
            var loginResult=await fetch(cfg.supabaseUrl+"/functions/v1/sas-login-short",{
              method:"POST",
              headers:{"Content-Type":"application/json","apikey":cfg.supabaseAnonKey},
@@ -1021,15 +1202,18 @@
              cache:"no-store"
            });
            var loginPayload=await loginResult.json().catch(function(){return {};});
-           if(!loginResult.ok)throw Error(loginPayload.error||"Kennung oder Passwort falsch.");
+           if(!loginResult.ok){
+             if(loginResult.status===429)throw Error("Zu viele Anmeldeversuche. Bitte warte kurz.");
+             if(loginResult.status>=500)throw Error("Anmeldung vorübergehend nicht verfügbar.");
+             throw Error("Kennung oder Passwort ist falsch.");
+           }
            var established=await api.auth.setSession({
              access_token:loginPayload.access_token,refresh_token:loginPayload.refresh_token
            });
            if(established.error)throw established.error;
          }else{
            var longLogin=String(data.get("email")||"").trim();
-           if(/^SAS-[A-Z0-9]{10}$/i.test(longLogin))longLogin=longLogin.slice(4).toLowerCase()+"@accounts.schule-als-staat.invalid";
-           else if(longLogin.indexOf("@")<0)throw Error("Bitte eine gültige Bürgerkennung (SAS-123456) eingeben.");
+           if(longLogin.indexOf("@")<0||/@accounts\.schule-als-staat\.invalid$/i.test(longLogin))throw Error("Bitte eine gültige fünfstellige SAS-Nummer eingeben.");
            var response=await api.auth.signInWithPassword({email:longLogin,password:inputPassword});
            if(response.error){
              if(response.error.status===429)throw Error("Zu viele Anmeldeversuche. Bitte warte kurz.");
@@ -1076,19 +1260,31 @@
       if(form.id==="request-form"){
         if(!adminOrCashier())throw Error("Keine Kassenberechtigung");
         var cents=amount(data.get("amount")),note=String(data.get("note")||"").trim().slice(0,140);
-        var id=await rpc("create_payment_request",{p_amount_cents:cents,p_note:note});
-        state.active={id:id,amount_cents:cents,note:note,status:null};
-        try{state.active=await readActivePayment(id);}catch(e){/* The committed QR remains usable when the status read fails. */}
+        var rate=schoolTaxRate(state.taxSettings);if(rate===null)throw Error("Steuersatz nicht verfügbar. Seite neu laden.");
+        var receipt=await rpc("create_payment_request_tax",{p_amount_cents:cents,p_note:note,p_expected_rate_basis_points:rate});
+        if(!receipt?.id||!Number.isInteger(receipt.amount_cents))throw Error("Zahlungsbeleg konnte nicht bestätigt werden.");
+        state.active=receipt;
         render();focusPayment("active-payment");showToast("Zahlungs-QR erstellt.");
       }
       if(form.id==="cash-form"){
         if(!adminOrCashier())throw Error("Keine Kassenberechtigung");
+        if(cashRetryState()==="blocked")throw Error(cashRetryNotice("blocked"));
+        if(schoolTaxRate(state.taxSettings)===null&&cashRetryState()!=="pending")throw Error("Steuersatz nicht verfügbar. Seite neu laden.");
         await window.SAS_SALE_RETRY.submit(rpc,state.user.id,"cash",{p_amount_cents:amount(data.get("amount")),p_note:String(data.get("note")||"").slice(0,140)});
         form.reset();
         try{await fetchData();render();}catch(e){showToast("Bargeldumsatz gebucht. Verlauf konnte nicht aktualisiert werden.");return;}
         showToast("Bargeldumsatz gebucht.");
       }
-    }catch(e){if(form.id==="password-login-form")connectionStatus("");fail(e);}finally{state.busy=false;if(submit&&submit.isConnected)submit.disabled=false;}
+    }catch(e){
+      if(form.id==="password-login-form"&&form.isConnected){
+        connectionStatus("");
+        showLoginError(form,loginErrorText(e));
+      }else fail(e);
+    }finally{
+      state.busy=false;
+      if(form.id==="cash-form"&&form.isConnected)updateCashRetry(form);
+      else if(submit&&submit.isConnected)submit.disabled=false;
+    }
   }
   root.addEventListener("click",function(e){
     var visibilityButton=e.target.closest("[data-password-toggle]");
@@ -1131,11 +1327,15 @@
   });
   var portalSearchSeq=0,portalSearchTimer=null;
    root.addEventListener("input",function(e){
+    if(["req-amount","cash-net-input","cash-amount"].includes(e.target.id)){state.editing=true;updateTaxPreviews(e.target.id);return;}
+    if(e.target.id==="account-email"&&e.target.form?.id==="password-login-form"&&e.target.hasAttribute("aria-invalid")){
+      showLoginError(e.target.form,"");
+    }
     if(e.target.id==="sas-support-id"){
       state.editing=true;
       // An earlier selection must no longer offer reset buttons after editing the ID.
-      supportAccount=null;
-       var oldResult=document.getElementById("sas-support-result");
+      supportLookupSequence++;supportAccount=null;
+      var oldResult=document.getElementById("sas-support-result");
       if(oldResult)oldResult.hidden=true;
       updateSupportSuggestions();
       return;
@@ -1143,6 +1343,7 @@
     if(e.target.id!=="module-query"){state.editing=true;return;}
     var q=e.target.value.trim().toLocaleLowerCase("de");
     var dialog=document.getElementById("portal-search"),count=0;
+    dialog.querySelector(".dialog-results").scrollTop=0;
     dialog.querySelectorAll("[data-module-search]").forEach(function(el){el.hidden=!el.dataset.moduleSearch.includes(q);if(!el.hidden)count++;});
     dialog.querySelectorAll("[data-module-group]").forEach(function(el){el.hidden=!Array.from(el.querySelectorAll("[data-module-search]")).some(function(t){return !t.hidden;});});
     dialog.querySelector(".search-empty").hidden=count>0;
@@ -1164,6 +1365,7 @@
      },250);
   });
   window.addEventListener("hashchange",function(){
+    if(mfaGate)return;
     var hash=location.hash;
     // The former guest ViSA hash routes no longer open a public page.
     if(!state.user)render();
@@ -1195,7 +1397,35 @@
   // Reflect actual startup stages. Sound is opt-in and never required for login.
   function connectionStatus(message){
     var status=root.querySelector("#sas-boot-status, #sas-login-status");
-    if(status){status.textContent=message;status.hidden=!message;}
+    if(status)status.textContent=message;
+  }
+  function showLoginError(form,message){
+    var error=form.querySelector("#sas-login-error");
+    const field=form.querySelector("#account-email");
+    const formatError=message==="Bitte eine gültige fünfstellige SAS-Nummer eingeben.";
+    if(error)error.textContent=formatError?"Prüfe deine fünfstellige SAS-Nummer. Gib auch alle führenden Nullen ein, z. B. 01234.":message;
+    if(!field)return;
+    if(formatError){
+      field.setAttribute("aria-invalid","true");
+      field.setAttribute("aria-describedby","sas-login-error account-id-hint");
+      field.focus();
+    }else{
+      field.removeAttribute("aria-invalid");
+      field.setAttribute("aria-describedby","account-id-hint");
+    }
+  }
+  function loginErrorText(error){
+    var message=String(error?.message||"");
+    // Login never exposes raw responses or internal errors.
+    var expected=[
+      "Kennung oder Passwort ist falsch.",
+      "Stationsanmeldung fehlgeschlagen.",
+      "Zu viele Anmeldeversuche. Bitte warte kurz.",
+      "Anmeldung vorübergehend nicht verfügbar.",
+      "Bitte eine gültige fünfstellige SAS-Nummer eingeben."
+    ];
+    if(expected.includes(message))return message;
+    return "Anmeldung gerade nicht möglich. Prüfe deine Verbindung und versuche es erneut.";
   }
   function connectionTone(){
     try{
@@ -1224,14 +1454,17 @@
     }catch(_){}
   }
   async function loadSessionData(){
+    var epoch=authEpoch;
     connectionStatus("Kontodaten werden geladen …");
     try{
       if(state.user.app_metadata?.sas_initial_password===true){
+        mfaGate="";
         state.deletionStatus=await rpc("my_school_deletion_status",{});
         return;
       }
-      await claimDesignatedAdmin();await fetchData();
+      await claimDesignatedAdmin();if(epoch!==authEpoch)return;await fetchData();
     }catch(error){
+      if(epoch!==authEpoch)return;
       if(error?.code!=="PT401")throw error;
       await api.auth.signOut({scope:"local"});
       state.user=null;state.profile=null;state.wallet=null;
@@ -1242,27 +1475,41 @@
     if(!api)return render();
     var session=await api.auth.getSession();
     if(session.error)throw session.error;
+    lastSessionToken=session.data.session?.access_token||null;
     state.user=session.data.session&&session.data.session.user||null;
-    if(state.user){await loadSessionData();restorePage();}
+    if(state.user){await loadSessionData();if(!mfaGate)restorePage();}
 
     render();
     if(tutorialCanStart())void window.SAS_TUTORIAL.start(api,state.user.id,tutorialOptions());
     try{await openDeepLinkedPayment();}catch(e){fail(e);}
     api.auth.onAuthStateChange(function(event,session){
       var next=session&&session.user||null;
+      var sameToken=!!session?.access_token&&lastSessionToken===session.access_token;
+      lastSessionToken=session?.access_token||null;
       if(event==="PASSWORD_RECOVERY"){
+        ++authEpoch;clearMfa();mfaGate="";
         state.recovering=true;
         state.user=next;
         render();
         return;
       }
-      if(next&&state.user&&next.id===state.user.id)return;
-      window.SAS_NFC?.cancel();invoiceSequence++;supportAccount=null;state.user=next;state.profile=null;state.legalStatus=null;state.deletionStatus=null;state.deletionRequests=[];state.showDeletionForm=false;state.deletionStage=1;state.deletionReadToEnd=false;state.wallet=null;state.ledger=[];state.cash=[];state.requests=[];state.users=[];state.polls=[];state.pollResults=[];state.schoolRoles={operator:false,jobs:[]};state.active=null;state.invoice=null;
+      if(next&&state.user&&next.id===state.user.id){
+        // The verification callback owns the AAL2 transition. Never await Auth in this listener.
+        if(!isAdminWorkspace()||mfaGate||!["SIGNED_IN","TOKEN_REFRESHED"].includes(event))return;
+        if(sameToken)return;
+      }
+      var epoch=++authEpoch;
+      clearMfa();mfaGate=next?"loading":"";
+      root.textContent=next?"Anmeldung wird geprüft …":"";
+      window.SAS_NFC?.cancel();invoiceSequence++;supportAccount=null;state.user=next;state.profile=null;state.legalStatus=null;state.deletionStatus=null;state.deletionRequests=[];state.showDeletionForm=false;state.deletionStage=1;state.deletionReadToEnd=false;state.wallet=null;state.taxSettings=null;state.taxSummary=null;state.ledger=[];state.cash=[];state.requests=[];state.users=[];state.polls=[];state.pollResults=[];state.schoolRoles={operator:false,jobs:[]};state.active=null;state.invoice=null;
       if(window.SAS_TUTORIAL)window.SAS_TUTORIAL.logout();
-      void stopScanner().then(async function(){
-        try{if(state.user){await loadSessionData();restorePage();}render();if(tutorialCanStart())void window.SAS_TUTORIAL.start(api,state.user.id,tutorialOptions());await openDeepLinkedPayment();}
-        catch(e){fail(e);render();}
-      });
+      setTimeout(async function(){
+        if(epoch!==authEpoch)return;
+        await stopScanner();
+        if(epoch!==authEpoch)return;
+        try{if(state.user){await loadSessionData();if(epoch!==authEpoch)return;if(!mfaGate)restorePage();}render();if(tutorialCanStart())void window.SAS_TUTORIAL.start(api,state.user.id,tutorialOptions());await openDeepLinkedPayment();}
+        catch(e){if(epoch!==authEpoch)return;if(mfaGate==="loading")mfaGate="error";fail(e);render();}
+      },0);
     });
   }
   void start().catch(function(e){
