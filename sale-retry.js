@@ -36,7 +36,10 @@
       ids.add(id);
       return { product_id: id, quantity: item.quantity };
     }).sort((a, b) => a.product_id < b.product_id ? -1 : a.product_id > b.product_id ? 1 : 0);
-    return { p_shop_id: a.p_shop_id.toLowerCase(), p_items: items, p_method: a.p_method };
+    const base={p_shop_id:a.p_shop_id.toLowerCase(),p_items:items,p_method:a.p_method};
+    if(a.p_expected_gross_cents===undefined&&a.p_expected_rate_basis_points===undefined)return base;
+    if(!Number.isInteger(a.p_expected_gross_cents)||a.p_expected_gross_cents<1||a.p_expected_gross_cents>1000000||!Number.isInteger(a.p_expected_rate_basis_points)||a.p_expected_rate_basis_points<0||a.p_expected_rate_basis_points>10000)throw Error("Ungültiger Endpreis.");
+    return {...base,p_expected_gross_cents:a.p_expected_gross_cents,p_expected_rate_basis_points:a.p_expected_rate_basis_points};
   }
   function cashArgs(a) {
     if (!Number.isInteger(a?.p_amount_cents) || a.p_amount_cents < 1 || a.p_amount_cents > 1000000) throw Error("Ungültiger Betrag.");
@@ -47,7 +50,7 @@
   }
   function receiptOk(lane, args, receipt) {
     if (lane === "cash") return typeof receipt === "string" && uuid.test(receipt);
-    return !!receipt && uuid.test(receipt.sale_id) && (args.p_method === "qr" ?
+    return !!receipt && uuid.test(receipt.sale_id) && (args.p_expected_gross_cents===undefined||(receipt.amount_cents===args.p_expected_gross_cents&&receipt.tax_rate_basis_points===args.p_expected_rate_basis_points)) && (args.p_method === "qr" ?
       receipt.status === "pending" && uuid.test(receipt.payment_request_id) :
       receipt.status === "paid" && receipt.payment_request_id == null);
   }
@@ -67,7 +70,8 @@
       if (!previous) save(k, { id, hash, ...(lane === "shop" ? {shop: args} : {}) });
       let receipt;
       try {
-        receipt = await rpc(operations[lane], { ...args, p_request_id: id });
+        const operation=lane==="shop"&&Number.isInteger(args.p_expected_gross_cents)?"shop_checkout_tax_idempotent":operations[lane];
+        receipt = await rpc(operation, { ...args, p_request_id: id });
       } catch (error) {
         // Known transactional errors on the first attempt prove that attempt rolled back.
         // A first response already lost cannot be disproved by a later failure.
