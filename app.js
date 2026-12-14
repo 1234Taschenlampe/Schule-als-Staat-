@@ -577,19 +577,11 @@
     return numbers.filter(function(n){return numbers.indexOf(n)===numbers.lastIndexOf(n);}).sort().slice(0,10);
   }
   function resolveSupportLookup(value,users){
-    var raw=String(value||"").trim().toUpperCase();
-    if(/^[0-9]{5}$/.test(raw)){
-      var matches=(users||[]).filter(function(u){return supportCitizenNumber(u)===raw;});
-      if(matches.length!==1||typeof matches[0].login_id!=="string"||!/^SAS-(?:[0-9]{6}|[A-Z2-9]{10})$/.test(matches[0].login_id))
-        throw Error("Keine eindeutige Bürgerkennung gefunden. Aktualisiere die Kontenliste.");
-      return {loginId:matches[0].login_id,number:raw};
-    }
-    // Transitional access for personnel without an assigned five-digit number.
-    if(/^[0-9]{6}$/.test(raw))raw="SAS-"+raw;
-    if(!/^SAS-(?:[0-9]{6}|[A-Z2-9]{10})$/.test(raw))throw Error("Bitte eine fünfstellige Bürgerkennung eingeben.");
-    var matches=(users||[]).filter(function(u){return u&&u.role!=="admin"&&u.login_id===raw;});
-    if(matches.length!==1)throw Error("Keine eindeutige Anmeldekennung gefunden.");
-    return {loginId:raw,number:supportCitizenNumber(matches[0])};
+    var raw=String(value||"").trim();
+    if(!/^[0-9]{5}$/.test(raw))throw Error("Bitte eine fünfstellige Bürgerkennung eingeben.");
+    var matches=(users||[]).filter(function(u){return supportCitizenNumber(u)===raw&&u.login_id===raw;});
+    if(matches.length!==1||(users||[]).filter(function(row){return row&&row.login_id===raw;}).length!==1)throw Error("Keine eindeutige Bürgerkennung gefunden. Aktualisiere die Kontenliste.");
+    return {loginId:raw,number:raw};
   }
   function updateSupportSuggestions(){
     var field=document.getElementById("sas-support-id");
@@ -608,7 +600,7 @@
     var statuses={active:"Aktiv",temporary:"Passwortwechsel ausstehend",inactive:"Gesperrt oder inaktiv",deletion:"Löschung beantragt"};
     var account=supportAccount;
     return header("ADMINISTRATION","Konten & SaS-IT-Support","Schülerkonten anhand der Bürgerkennung finden und bei Bedarf ein vorläufiges Passwort ausgeben.")+
-      '<section class="card"><form id="sas-support-lookup"><div class="form-group"><label for="sas-support-id">Bürgerkennung</label><input class="field" id="sas-support-id" name="login_id" placeholder="01234" maxlength="14" inputmode="text" autocapitalize="none" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="sas-support-suggestions" required><div id="sas-support-suggestions" class="sas-support-suggestions" role="group" aria-label="Passende Bürgerkennungen" hidden></div><p class="field-help">Ab zwei Ziffern erscheinen ausschließlich zugewiesene fünfstellige Bürgerkennungen. Für Personal ohne zugewiesene Nummer ist die bisherige Anmeldekennung vorübergehend zulässig.</p></div><button type="submit" class="btn primary">Konto suchen</button></form></section>'+
+      '<section class="card"><form id="sas-support-lookup"><div class="form-group"><label for="sas-support-id">Bürgerkennung</label><input class="field" id="sas-support-id" name="login_id" placeholder="01234" maxlength="5" pattern="[0-9]{5}" inputmode="numeric" autocapitalize="none" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="sas-support-suggestions" required><div id="sas-support-suggestions" class="sas-support-suggestions" role="group" aria-label="Passende Bürgerkennungen" hidden></div><p class="field-help">Ab zwei Ziffern erscheinen ausschließlich zugewiesene fünfstellige Bürgerkennungen. Verwende ausschließlich die zugewiesene fünfstellige SAS-Nummer.</p></div><button type="submit" class="btn primary">Konto suchen</button></form></section>'+
       (account?'<section class="card" id="sas-support-result"><h2>'+esc(account.display_number||"Bürgerkennung noch nicht zugewiesen")+'</h2><p>'+esc(statuses[account.status])+'</p>'+
       (!["active","temporary"].includes(account.status)?"":'<form id="sas-support-reset"><fieldset class="sas-legal-fieldset"><legend>Persönliche Identitätsprüfung</legend><label class="sas-legal-check"><input type="checkbox" name="identity_checked" required> <span>Ich habe die Identität der Person vor Ort anhand der geschützten Ausgabeliste der Schule geprüft. Kennung und QR-Code allein reichen dafür nicht aus.</span></label></fieldset><p class="field-help">Nach dem Zurücksetzen muss sich die Person erneut anmelden und ein eigenes Passwort festlegen.</p><button type="submit" class="btn primary">Vorläufiges Passwort erzeugen</button></form>')+'</section>':'');
   }
