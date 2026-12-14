@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de" data-nfc-pilot="true" data-bug-reports-pilot="true" data-app-version="20261214-five-digit-nfc">
+<html lang="de" data-nfc-pilot="true" data-bug-reports-pilot="true" data-app-version="20261214-state-tax">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -21,32 +21,34 @@
   <link rel="stylesheet" href="./brand-emblem.css?v=20261202-flag-green">
   <link rel="stylesheet" href="./shop-plan.css">
   <link rel="stylesheet" href="./tutorial.css?v=20261202-mobile-tour">
-  <link rel="stylesheet" href="./mobile-ui.css?v=20261207-minimal-home">
+  <link rel="stylesheet" href="./mobile-ui.css?v=20261212-portal-polish">
   <link rel="stylesheet" href="./portal-extras.css">
+  <script src="/sas-recovery.js?v=sas5-r2"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script defer src="./config.js"></script>
-  <script defer src="./features.js?v=20261209-dual-identity"></script>
+  <script defer src="./features.js?v=20261213-accessibility"></script>
   <script defer src="./physical-card-shop.js?v=20261214-five-digit-live"></script>
   <script defer src="./roles.js"></script>
-  <script defer src="./attendance.js?v=20261209-camera-dual-identity"></script>
+  <script defer src="./attendance.js?v=20261213-accessibility"></script>
   <script defer src="./tutorial.js?v=20261207-once"></script>
   <script defer src="./work-hours.js?v=20261209-dual-identity"></script>
-  <script defer src="./sale-retry.js?v=20261209"></script>
-  <script defer src="./shop-management.js?v=20261209-sale-retry"></script>
+  <script defer src="./sale-retry.js?v=20261214-state-tax"></script>
+  <script defer src="./shop-management.js?v=20261214-state-tax"></script>
   <script defer src="./shop-plan.js"></script>
   <script defer src="./admin-credit.js?v=20261209-dual-identity"></script>
   <script defer src="./portal-extras.js?v=20261106-visa-paused"></script>
   <script defer src="./flag-voting.js?v=20261109-colour-fix"></script>
   <script defer src="./nfc-payment.js"></script>
   <script defer src="./bug-reports.js?v=20261207-text"></script>
-  <script defer src="./app.js?v=20261209-dual-identity"></script>
+  <script defer src="./admin-mfa.js?v=20261212-mfa1"></script>
+  <script defer src="./app.js?v=20261214-state-tax"></script>
   <style>
     /* Normal document footer: only visible when scrolling to the page end. */
     #app{min-height:100dvh}
-    .sas-site-footer{position:relative;z-index:1;background:#111820;color:#f0f3f7;padding:36px 22px calc(40px + env(safe-area-inset-bottom));border-top:1px solid #283244}
+    .sas-site-footer{overflow-wrap:anywhere;position:relative;z-index:1;background:#111820;color:#f0f3f7;padding:36px 22px calc(40px + env(safe-area-inset-bottom));border-top:1px solid #283244}
     .sas-site-footer-inner{max-width:960px;margin:0 auto}
     .sas-site-footer-title{font-size:17px;font-weight:700;margin:0 0 13px}
     .sas-site-footer nav{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
@@ -86,12 +88,17 @@
     .sas-connection-retry{display:inline-flex;align-items:center;min-height:44px;font-size:13px;color:#1458bd;text-underline-offset:3px}
     .sas-connection-sound{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;font-size:13px;color:#535963}
     .sas-connection-sound input{width:18px;height:18px;accent-color:#1769e0;flex-shrink:0}
-    .sas-login-status{font-size:13px;line-height:1.5;color:#535963;margin:10px 0 0}
+    .sas-login-status,.sas-login-error{font-size:13px;line-height:1.5;color:#535963;margin:10px 0 0}
+    .sas-login-status:empty,.sas-login-error:empty{margin:0}
+    .sas-login-error:not(:empty){border-left:3px solid #a12621;padding:6px 10px;background:#fff3f2;color:#8d211e}
     @media(prefers-reduced-motion:reduce){.sas-connection-track span{animation:none;transform:translateX(90%)}}
   </style>
+  <noscript><style>
+    #sas-boot-status, .boot.sas-connection .sas-connection-track { display: none; }
+  </style></noscript>
 </head>
 <body>
-  <div id="app" aria-live="off"><div class="boot sas-connection"><section class="sas-connection-inner" aria-label="Portalstart"><div class="brand-mark" aria-hidden="true">S/S</div><h1>Roth Vegas</h1><p id="sas-boot-status" role="status">Portaldateien werden geladen …</p><div class="sas-connection-track" aria-hidden="true"><span></span></div><a class="sas-connection-retry" href="">Seite neu laden</a><noscript><p>Für die Anmeldung muss JavaScript aktiviert sein.</p></noscript></section></div></div>
+  <div id="app" aria-live="off"><div class="boot sas-connection"><section class="sas-connection-inner" aria-label="Portalstart"><div class="brand-mark" aria-hidden="true">S/S</div><h1>Roth Vegas</h1><p id="sas-boot-status" role="status">Portaldateien werden geladen …</p><div class="sas-connection-track" aria-hidden="true"><span></span></div><noscript><p>Für die Anmeldung brauchst du JavaScript. Aktiviere es im Browser und lade die Seite neu.</p></noscript><a class="sas-connection-retry" href="">Seite neu laden</a></section></div></div>
   <div id="toast-root" aria-live="polite" aria-atomic="true"></div>
   <footer class="sas-site-footer" aria-label="Rechtliche Informationen">
     <div class="sas-site-footer-inner">
