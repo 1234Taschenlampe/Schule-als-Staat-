@@ -196,12 +196,12 @@ return wrap(current,
  '<small>'+cardIdentifierLabel(ctx.profile)+'</small><h2>'+escapeHtml(name)+'</h2><small>Rolle</small><p class="rot-id-role"><strong>'+escapeHtml(cardRoleLabel(ctx))+'</strong></p>',
  '<span>GÜLTIG IM SCHULSTAAT 12.–16.07.2027</span>',
  '<div class="sas-id-inline-qr" id="sas-permanent-card-qr" role="img" aria-label="Persönlicher Schülerausweis-QR-Code"><span class="sas-note">QR-Code wird geladen …</span></div>')
- +msg("Der Ausweis zeigt bei Schülerkonten die fünfstellige SAS-Nummer und bei Personal die bisherige Bürgerkennung. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
+ +msg("Auf dem Ausweis steht die Kennung deines Projektkontos. Name und Klasse werden hier aus Datenschutzgründen nicht angezeigt. Während der Projektwoche vom 12. bis 16. Juli 2027 dient er im Schulstaat als projektinterner Identitätsnachweis. Er ersetzt außerhalb des Projekts keinen amtlichen Ausweis.")
  +'<div class="sas-role-chips"><strong>Deine Berufe:</strong> '+((ctx.schoolRoles?.jobs||[]).length?
    (ctx.schoolRoles.jobs||[]).map(j=>badge(j.label)).join(""):'<span class="sas-note">Noch keine Berufe zugewiesen</span>')+'</div>'
  +(idDesignUnavailable?'<div role="status">'+msg("Dein Design konnte nicht geladen werden. Der Ausweis verwendet vorübergehend das Standarddesign.")+btn("Design erneut laden","reload")+'</div>':form("card",'<label class="sas-field"><span>Ausweisdesign</span><select name="design">'+["classic","blue","forest","mono","custom"].map(v=>'<option value="'+v+'"'+((v==='custom'?design.startsWith('custom:'):v===design)?' selected':'')+'>'+({"classic":"Roth Vegas (Standard)","blue":"Blau","forest":"Grün","mono":"Monochrom","custom":"Eigene Farbe"}[v])+'</option>').join("")+'</select></label><label class="sas-field"><span>Eigene Farbe</span><span class="sas-color-control"><input type="color" name="color" value="'+escapeAttr(/^custom:#[0-9a-fA-F]{6}$/.test(design)?design.slice(7):"#4c8c69")+'"><span>Gold- und Silber-Sonderdesigns sind für normale Bürger gesperrt.</span></span></label>',"Design speichern"))),
  headerActions((["number","legacy"].includes(ctx.profile.identity_scheme)?btn("Ausweis als PDF herunterladen","id-download-pdf"):"")+linkPage("Design-Galerie","gallery")+(ctx.schoolRoles?.operator&&ctx.profile?.role!=="admin"?linkPage("3D-Ausweis bestellen","cardshop"):""))+
- box("Schülerausweis verwenden",'<p class="sas-note">Zeige den passenden QR-Code am Kontrollpunkt oder an der Guthabenausgabe.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+(/^[0-9]{5}$/.test(ctx.profile.sas_number||"")?btn("QR für lokale Admin-App","id-local-qr"):"")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" aria-live="polite"><span class="sas-note">Wähle oben den passenden QR-Code.</span></div>'));
+ box("Schülerausweis verwenden",'<p class="sas-note">Für den Einlass wähle „QR für Anwesenheit“. Für eine Gutschrift wähle „QR für Guthabenausgabe“.</p><div class="verify-qr-actions">'+btn("QR für Anwesenheit","id-attendance-qr")+btn("QR für Guthabenausgabe","id-credit-qr")+(/^[0-9]{5}$/.test(ctx.profile.sas_number||"")?btn("QR für lokale Admin-App","id-local-qr"):"")+'</div><div id="student-id-qr-code" class="verify-qr-wrap" role="status" aria-atomic="true" aria-live="polite"><span class="sas-note">Wähle oben den passenden QR-Code.</span></div>'));
 }
 function renderGallery(){
  const currentDesign=data[0]?.design||"classic";
@@ -408,38 +408,53 @@ if(action==="id-download-pdf"){
  if(await downloadCardPdf(context,()=>screen.isConnected&&ctx.user.id===context.user.id))feedback("PDF erstellt. Beim Drucken tatsächliche Größe (100 %) wählen.");
  return;
 }
-if(action==="id-local-qr"){
- const number=String(ctx.profile.sas_number||"");
+if(["id-local-qr","id-attendance-qr","id-credit-qr"].includes(action)){
  const area=target.querySelector("#student-id-qr-code");
- if(!area||!window.QRCode||!/^[0-9]{5}$/.test(number))throw Error("Keine fünfstellige SAS-Nummer verfügbar.");
- area.replaceChildren();
- new window.QRCode(area,{text:number,width:224,height:224,colorDark:"#000000",colorLight:"#ffffff"});
- const caption=document.createElement("p");caption.className="sas-note";
- caption.textContent="Öffentliche Kennung für die lokale Zuordnung. Kein Zahlungs- oder Anwesenheitsnachweis ohne gesonderte Prüfung.";
- area.append(caption);
- feedback("Zeige diesen QR-Code in der lokalen Admin-App.");
- return;
-}
-if(action==="id-attendance-qr"||action==="id-credit-qr"){
- const rpcName=action==="id-credit-qr"?"my_student_card_code":"create_attendance_pass";
- const area=target.querySelector("#student-id-qr-code");
- if(!area||!window.QRCode)throw Error("QR-Code nicht verfügbar. Lade den Ausweis neu.");
- const response=await api.rpc(rpcName);
- if(!area.isConnected)return;
- if(response.error||typeof response.data!=="string"||!response.data)throw Error("QR-Code nicht verfügbar. Versuche es erneut.");
- area.replaceChildren();
- new window.QRCode(area,{text:response.data,width:224,height:224,colorDark:"#20364f",colorLight:"#ffffff"});
- const caption=document.createElement("p");caption.className="sas-note";
- caption.textContent=action==="id-credit-qr"?"Persönlicher Ausweiscode. Er identifiziert dein Konto, löst selbst keine Zahlung aus.":"Anwesenheitskontrolle: 2 Minuten gültig.";
- area.append(caption);
- feedback("Der QR-Code wurde erstellt. Zeige ihn einer berechtigten Person in der Schule.");
+ if(!area)return;
+ const local=action==="id-local-qr",attendance=action==="id-attendance-qr";
+ const started=Date.now();
+ // Never present the previous purpose's QR while fetching a replacement.
+ area.textContent="QR-Code wird erstellt …";
+ feedback("");
+ try{
+  if(!window.QRCode)throw Error();
+  let payload;
+  if(local){
+   payload=String(ctx.profile.sas_number||"");
+   if(!/^[0-9]{5}$/.test(payload))throw Error();
+  }else{
+   const response=await api.rpc(attendance?"create_attendance_pass":"my_student_card_code");
+   if(!area.isConnected)return;
+   if(response.error||typeof response.data!=="string"||!response.data)throw Error();
+   payload=response.data;
+  }
+  const remaining=120000-(Date.now()-started);
+  if(attendance&&remaining<=0)throw Error();
+  const graphic=document.createElement("div");
+  graphic.setAttribute("role","img");
+  graphic.setAttribute("aria-label",local?"QR-Code für lokale Admin-App":attendance?"QR-Code für Anwesenheit":"QR-Code für Guthabenausgabe");
+  area.replaceChildren(graphic);
+  new window.QRCode(graphic,{text:payload,width:224,height:224,colorDark:local?"#000000":"#20364f",colorLight:"#ffffff"});
+  const caption=document.createElement("p");caption.className="sas-note";
+  caption.textContent=local?"Öffentliche Kennung für die lokale Zuordnung. Kein Zahlungs- oder Anwesenheitsnachweis ohne gesonderte Prüfung.":attendance?"Anwesenheitskontrolle: 2 Minuten gültig.":"Persönlicher Ausweiscode. Er identifiziert dein Konto, löst selbst keine Zahlung aus.";
+  area.append(caption);
+  feedback(local?"Zeige diesen QR-Code in der lokalen Admin-App.":"Der QR-Code wurde erstellt. Zeige ihn einer berechtigten Person in der Schule.");
+  if(attendance)setTimeout(()=>{
+   if(!graphic.isConnected)return;
+   area.textContent="Der Anwesenheitscode ist abgelaufen. Wähle „QR für Anwesenheit“ für einen neuen Code.";
+   feedback("");
+  },remaining);
+ }catch{
+  if(area.isConnected)area.textContent="QR-Code nicht verfügbar. Versuche es in einigen Sekunden erneut.";
+ }
  return;
 }
 if(action==="place-show"){const p=data.find(p=>p.id===id);if(p)feedback(p.name+" · "+p.floor_label+" · "+p.detail);return;}
 if(action==="job-open"){
  const slot=target.querySelector('#sas-job-form-slot');if(!slot)return;
  slot.innerHTML=box("Bewerbung auf die ausgeschriebene Stelle",form("job",'<input type="hidden" name="job_id" value="'+escapeAttr(id)+'">'+textArea("Warum möchtest du diese Aufgabe übernehmen?","motivation",1000),"Bewerbung einreichen"));
- slot.scrollIntoView({behavior:"smooth",block:"start"});return;
+ slot.querySelector("textarea").focus({preventScroll:true});
+ slot.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});return;
 }
 if(action==="choose-design"){
  await saveCardDesign(id);return;}

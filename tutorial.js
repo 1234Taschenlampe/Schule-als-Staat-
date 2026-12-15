@@ -97,22 +97,43 @@
     }
   }
 
+  function locallyCompleted(uid) {
+    try { return localStorage.getItem("sas-tour-completed:"+uid)==="1"; } catch (_) { return false; }
+  }
+
+  function rememberCompletion(uid) {
+    try { localStorage.setItem("sas-tour-completed:"+uid,"1"); } catch (_) {}
+  }
+
   function saveProgress(session, next) {
     const completed = next >= session.steps.length;
+    if (completed) rememberCompletion(session.uid);
     session.writes = session.writes.then(async () => {
       const record = await session.record;
-      if (session !== current || record === undefined || record?.completed_at || session.completed) return;
+      if (record?.completed_at || session.completed) return;
       const highest = session.highest ?? Number(record?.current_step ?? 0);
       if (!completed && next <= highest) return;
       const timestamp = new Date().toISOString();
-      const result = await session.api.from("student_onboarding").upsert({
-        user_id: session.uid,
-        current_step: next,
-        updated_at: timestamp,
-        completed_at: completed ? timestamp : null
-      }, { onConflict: "user_id" });
+      // Existing DB contract: completed_at requires current_step=6.
+      // Insert incomplete only; the insert RLS policy forbids completed rows.
+      if (!record && session.highest === undefined) {
+        const created = await session.api.from("student_onboarding").upsert({
+          user_id: session.uid, current_step: 0, updated_at: timestamp, completed_at: null
+        }, {onConflict:"user_id", ignoreDuplicates:true});
+        if (created.error) throw created.error;
+      }
+      const progress = completed ? 6 : Math.min(5, next);
+      let update = session.api.from("student_onboarding").update({
+        current_step: progress, updated_at: timestamp, completed_at: completed ? timestamp : null
+      }).eq("user_id",session.uid).is("completed_at",null);
+      if (!completed) update=update.lt("current_step",progress);
+      const result=await update;
       if (result.error) throw result.error;
-      session.highest = next;
+      if (completed) {
+        const check=await readProgress(session);
+        if (!check?.completed_at) throw Error("Abschluss nicht bestätigt");
+      }
+      session.highest = progress;
       session.completed = completed;
     }).catch(error => {
       console.warn("Rundgang-Fortschritt konnte nicht gespeichert werden:", error?.message || error);
@@ -180,11 +201,15 @@
   }
 
   async function start(api, user, options = {}) {
+    if (!api || !user || options.auto === false || current?.uid === user) return;
     const session = newSession(api, user, options);
-    if (!api || !user || !session.steps.length || options.auto === false) return;
+    if (!session.steps.length) return;
     session.record = readProgress(session);
     const record = await session.record;
-    if (current !== session || record === undefined || record?.completed_at || document.querySelector("dialog[open]")) return;
+    if (current !== session) return;
+    if (record?.completed_at) { rememberCompletion(user); return; }
+    if (locallyCompleted(user)) { saveProgress(session,session.steps.length); return; }
+    if (record === undefined || document.querySelector("dialog[open]")) return;
     const saved = Number(record?.current_step) || 0;
     index = Math.max(0, Math.min(session.steps.length-1, Math.trunc(saved)));
     show(session);

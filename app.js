@@ -733,8 +733,14 @@
   function supportIdCandidates(value,users){
     var digits=String(value||"").trim();
     if(!/^[0-9]{2,5}$/.test(digits))return [];
-    var numbers=(users||[]).map(supportCitizenNumber).filter(function(n){return n&&n.startsWith(digits);});
-    return numbers.filter(function(n){return numbers.indexOf(n)===numbers.lastIndexOf(n);}).sort().slice(0,10);
+    var exact=new Map(),transport=new Map();
+    for(var row of (users||[])){
+      if(!row)continue;
+      var login=row.login_id,n=supportCitizenNumber(row);
+      if(typeof login==="string"&&login.startsWith(digits))transport.set(login,(transport.get(login)||0)+1);
+      if(n&&n===login&&n.startsWith(digits))exact.set(n,(exact.get(n)||0)+1);
+    }
+    return [...exact.keys()].filter(function(n){return exact.get(n)===1&&transport.get(n)===1;}).sort().slice(0,10);
   }
   function resolveSupportLookup(value,users){
     var raw=String(value||"").trim();

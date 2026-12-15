@@ -1,0 +1,12 @@
+* { box-sizing: border-box }
+body { margin: 0; color: #162f26; background: white; font: 1rem/1.5 system-ui,sans-serif }
+main { margin: 6vh auto; width: min(100% - 2.5rem,25rem) }
+.brand, a { color: #006345; font-weight: 650 }
+h1 { margin: .6em 0; line-height: 1.15; font-size: clamp(1.7rem,6vw,2.1rem) }
+label, input, button { display: block; width: 100%; font: inherit }
+label { margin: 1.2rem 0 .4rem; font-weight: 600 }
+input, button { padding: .8rem; border: 1px solid #617469; border-radius: .45rem }
+button { margin: 1.4rem 0 .6rem; background: #006345; color: white; cursor: pointer; font-weight: 650 }
+button:disabled { opacity: .7; cursor: wait }
+a { display: inline-block; padding: 1rem 0 }
+:focus-visible { outline: 3px solid #1254bd; outline-offset: 3px }
