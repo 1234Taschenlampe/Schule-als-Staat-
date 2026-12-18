@@ -331,6 +331,7 @@ async function loadPersonalQr(screen,context){
   if(!qr.isConnected)return;
   qr.replaceChildren();
   new window.QRCode(qr,{text:response.data,width:220,height:220});
+  qr.removeAttribute("title");
  }catch{
   if(!qr.isConnected)return;
   qr.removeAttribute("role");
@@ -411,6 +412,8 @@ if(action==="id-download-pdf"){
 if(["id-local-qr","id-attendance-qr","id-credit-qr"].includes(action)){
  const area=target.querySelector("#student-id-qr-code");
  if(!area)return;
+ const owner=ctx,screen=target;
+ const stillOpen=()=>ctx===owner&&target===screen&&area.isConnected&&screen.querySelector("#student-id-qr-code")===area;
  const local=action==="id-local-qr",attendance=action==="id-attendance-qr";
  const started=Date.now();
  // Never present the previous purpose's QR while fetching a replacement.
@@ -424,7 +427,7 @@ if(["id-local-qr","id-attendance-qr","id-credit-qr"].includes(action)){
    if(!/^[0-9]{5}$/.test(payload))throw Error();
   }else{
    const response=await api.rpc(attendance?"create_attendance_pass":"my_student_card_code");
-   if(!area.isConnected)return;
+   if(!stillOpen())return;
    if(response.error||typeof response.data!=="string"||!response.data)throw Error();
    payload=response.data;
   }
@@ -435,17 +438,18 @@ if(["id-local-qr","id-attendance-qr","id-credit-qr"].includes(action)){
   graphic.setAttribute("aria-label",local?"QR-Code für lokale Admin-App":attendance?"QR-Code für Anwesenheit":"QR-Code für Guthabenausgabe");
   area.replaceChildren(graphic);
   new window.QRCode(graphic,{text:payload,width:224,height:224,colorDark:local?"#000000":"#20364f",colorLight:"#ffffff"});
+  graphic.removeAttribute("title");
   const caption=document.createElement("p");caption.className="sas-note";
   caption.textContent=local?"Öffentliche Kennung für die lokale Zuordnung. Kein Zahlungs- oder Anwesenheitsnachweis ohne gesonderte Prüfung.":attendance?"Anwesenheitskontrolle: 2 Minuten gültig.":"Persönlicher Ausweiscode. Er identifiziert dein Konto, löst selbst keine Zahlung aus.";
   area.append(caption);
   feedback(local?"Zeige diesen QR-Code in der lokalen Admin-App.":"Der QR-Code wurde erstellt. Zeige ihn einer berechtigten Person in der Schule.");
   if(attendance)setTimeout(()=>{
-   if(!graphic.isConnected)return;
+   if(!stillOpen()||!graphic.isConnected)return;
    area.textContent="Der Anwesenheitscode ist abgelaufen. Wähle „QR für Anwesenheit“ für einen neuen Code.";
    feedback("");
   },remaining);
  }catch{
-  if(area.isConnected)area.textContent="QR-Code nicht verfügbar. Versuche es in einigen Sekunden erneut.";
+  if(stillOpen())area.textContent="QR-Code nicht verfügbar. Versuche es in einigen Sekunden erneut.";
  }
  return;
 }

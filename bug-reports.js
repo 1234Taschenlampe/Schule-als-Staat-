@@ -182,6 +182,7 @@
 
     const wrap = create("section", "", "sas-space");
     const report = create("details", "", "sas-panel");
+    report.open = !isAdmin;
     report.append(create("summary", "Fehler melden"));
     const form = create("form", "", "sas-form");
     const title = input("input", "title", 5, 120);
@@ -342,6 +343,36 @@
         const link = issueLink(doc, row.github_issue);
         if (link) linkSlot.append(link);
         article.append(linkSlot);
+        const history = create("details");
+        const entries = create("ol", "", "sas-note");
+        const note = statusLine();
+        history.append(create("summary", "Statusverlauf"), note, entries);
+        article.append(history);
+        let historyVersion = 0;
+        async function showHistory() {
+          const request = ++historyVersion;
+          entries.replaceChildren();
+          if (!history.open) { feedback(note, ""); return; }
+          const valid = () => request === historyVersion && queueVersion === version &&
+            live(history) && admin.open && history.open;
+          feedback(note, "Verlauf wird geladen …");
+          try {
+            const changes = await rpc("admin_bug_report_history", {p_report_id:row.id});
+            if (!valid()) return;
+            if (!Array.isArray(changes) || changes.length > 101) throw Error();
+            const items = changes.slice(0,100).map(change => {
+              if (!Object.hasOwn(statuses, change.new_status) || displayDate(change.changed_at) === "–") throw Error();
+              const from = Object.hasOwn(statuses,change.old_status) ? statuses[change.old_status]+" → " : "";
+              const issue = issueNumber(change.new_github_issue);
+              return create("li", displayDate(change.changed_at)+" · "+from+statuses[change.new_status]+(issue?" · #"+issue:""));
+            });
+            entries.append(...items);
+            feedback(note, changes.length > 100 ? "Die letzten 100 Änderungen" : items.length ? "" : "Bisher keine Änderungen.");
+          } catch {
+            if (valid()) feedback(note, "Verlauf nicht verfügbar. Schließe und öffne ihn erneut.");
+          }
+        }
+        history.addEventListener("toggle", showHistory);
 
         const imageButton = button("Screenshot prüfen", "button", true);
         const imageStatus = statusLine();
@@ -434,6 +465,7 @@
               const updatedLink = issueLink(doc, currentIssue);
               if (updatedLink) linkSlot.append(updatedLink);
               feedback(result, "Bearbeitungsstand gespeichert.");
+              if (history.open) void showHistory();
             }
           } catch {
             feedback(result, "Speichern wurde nicht bestätigt. Lade die Liste neu und prüfe den Status.");

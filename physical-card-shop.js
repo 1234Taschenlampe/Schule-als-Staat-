@@ -75,7 +75,7 @@ function draw(){const el=host.querySelector("#cardshop-preview");if(!el||!pixels
 function html(){
  const admin=profile.role==="admin",st=info?.status;
  const list=admin?'<section class="sas-panel"><h2>Druckaufträge · Administration</h2><form id="cardshop-find" class="sas-form"><label class="sas-field">Bürgerkennung<input name="login" required placeholder="01234" maxlength="5" inputmode="numeric" pattern="[0-9]{5}" autocapitalize="none" spellcheck="false"></label><button class="sas-btn soft">Ausweis laden</button></form><div class="sas-list">'+(orders.length?orders.map(o=>'<div class="sas-item"><strong>'+esc(o.sas_number||o.login_id)+'</strong> · '+esc(labels[o.status]||"Unbekannter Status")+' <button class="sas-btn soft" data-card-open="'+esc(o.login_id)+'">Laden</button> <select data-card-state="'+esc(o.login_id)+'" aria-label="Auftragsstatus">'+Object.keys(labels).map(k=>'<option value="'+k+'"'+(o.status===k?" selected":"")+'>'+labels[k]+'</option>').join("")+'</select></div>').join(""):'<p class="sas-note">Noch keine Vormerkungen.</p>')+'</div></section>':"";
- host.innerHTML='<div class="sas-space sas-cardshop"><div class="sas-heading"><div><span class="sas-kicker">SCHULE ALS STAAT · AUSWEIS-SHOP</span><h1>3D-Schülerausweis</h1><p>Gedruckter Schülerausweis im Kartenformat. Die Vormerkung ist unverbindlich.</p></div></div><div class="sas-columns"><section class="sas-panel"><h2>Drehbare 3D-Vorschau</h2><div class="sas-cardshop-stage" id="cardshop-stage" tabindex="0" aria-label="Ausweis mit dem Finger oder der Maus drehen"><div class="sas-cardshop-object"><canvas class="sas-cardshop-front" role="img" aria-label="Vorderseite der zweifarbigen 3D-Karte" id="cardshop-preview"></canvas><div class="sas-cardshop-back" aria-label="Unbedruckte hellblaue Rückseite"></div></div></div><div class="sas-cardshop-controls"><button type="button" class="sas-btn soft" id="cardshop-turn">Karte wenden</button><span class="sas-note">Mit dem Finger oder der Maus drehen.</span></div><p class="sas-note">85,6 × 54 mm · drei Druckschichten à 0,2 mm (Sollmaß: 0,6 mm) · Hellblau und Dunkelblau</p><p class="sas-note">Bürgerkennung und dauerhaft gültiger QR-Code. Der frühere längere QR-Code bleibt ebenfalls gültig.</p></section><section class="sas-panel"><h2>'+(admin?'Druckfertigung':'Mein physischer Ausweis')+'</h2><p><strong>'+esc(info?.sas_number||info?.login_id||"Kennung auswählen")+'</strong> · '+esc(info?.sas_number?"SAS-Nummer":info?.login_id?"Bürgerkennung":"Administration")+'</p><p class="sas-note">Status: '+esc(labels[st]||"Noch nicht vorgemerkt")+'</p><p class="sas-note">Der Preis steht noch nicht fest. Die Vormerkung ist kostenlos und unverbindlich. Es wird nichts abgebucht.</p>'+
+ host.innerHTML='<div class="sas-space sas-cardshop"><div class="sas-heading"><div><span class="sas-kicker">SCHULE ALS STAAT · AUSWEIS-SHOP</span><h1>3D-Schülerausweis</h1><p>Gedruckter Schülerausweis im Kartenformat. Die Vormerkung ist unverbindlich.</p></div></div><div class="sas-columns"><section class="sas-panel"><h2>Drehbare 3D-Vorschau</h2><div class="sas-cardshop-stage" id="cardshop-stage" tabindex="0" aria-label="Ausweis mit dem Finger oder der Maus drehen"><div class="sas-cardshop-object"><canvas class="sas-cardshop-front" role="img" aria-label="Vorderseite der zweifarbigen 3D-Karte" id="cardshop-preview"></canvas><div class="sas-cardshop-back" aria-label="Unbedruckte hellblaue Rückseite"></div></div></div><div class="sas-cardshop-controls"><button type="button" class="sas-btn soft" id="cardshop-turn">Karte wenden</button><span class="sas-note">Mit dem Finger oder der Maus drehen.</span></div><p class="sas-note">85,6 × 54 mm · drei Druckschichten à 0,2 mm (Sollmaß: 0,6 mm) · Hellblau und Dunkelblau</p><p class="sas-note">Bürgerkennung und dauerhaft gültiger QR-Code. Die fünfstellige Kennung enthält auch führende Nullen.</p></section><section class="sas-panel"><h2>'+(admin?'Druckfertigung':'Mein physischer Ausweis')+'</h2><p><strong>'+esc(info?.sas_number||info?.login_id||"Kennung auswählen")+'</strong> · '+esc(info?.sas_number?"SAS-Nummer":info?.login_id?"Bürgerkennung":"Administration")+'</p><p class="sas-note">Status: '+esc(labels[st]||"Noch nicht vorgemerkt")+'</p><p class="sas-note">Der Preis steht noch nicht fest. Die Vormerkung ist kostenlos und unverbindlich. Es wird nichts abgebucht.</p>'+
  (!admin&&(!st||st==="storniert")?'<button type="button" class="sas-btn primary" id="cardshop-request">Ausweis unverbindlich vormerken</button>':"")+
  (!admin&&st==="vorgemerkt"?'<button type="button" class="sas-btn soft" id="cardshop-cancel">Vormerkung stornieren</button>':"")+
  (admin&&info?'<h3>Druckdatei</h3><p class="sas-note">Erst QR-Code digital prüfen, dann die zweifarbige 3MF herunterladen. Vor Serienproduktion eine reale Karte scannen.</p><button type="button" class="sas-btn soft" id="cardshop-check">QR digital prüfen</button> <button type="button" class="sas-btn primary" id="cardshop-export" '+(verified?"":"disabled")+'>3MF exportieren</button>':"")+
@@ -132,6 +132,16 @@ async function verify(){
  try{const value=await reader.scanFile(new File([b],"qr.png",{type:"image/png"}),false);if(!current(v))return;if(value!==info.qr_code)throw Error("QR-Dekodierung stimmt nicht überein.");verified=true;html();message("QR-Code erfolgreich dekodiert. Eine reale Druckprobe muss zusätzlich geprüft werden.");}
  finally{try{reader.clear();}catch(_){}node.remove();}
 }
+async function openCard(id,v){
+ info=qr=pixels=null;verified=false;html();
+ if(!/^[0-9]{5}$/.test(id))throw Error("Bitte die fünfstellige SAS-Nummer eingeben.");
+ message("Ausweis wird geladen …");
+ const record=await call("admin_printed_card_data_ids",{p_login_id:id});
+ if(!current(v))return;
+ if(record?.sas_number!==id||record.login_id!==id)throw Error("Keine passenden Ausweisdaten. Bitte Kennung prüfen.");
+ await load(record);
+ if(current(v))message("Ausweis geladen, bitte QR-Code prüfen.");
+}
 async function show(ctx){
  const v=++selection;
  host=api=profile=info=qr=pixels=null;verified=false;orders=[];
@@ -145,19 +155,19 @@ async function show(ctx){
  if(host.dataset.boundCardshop)return;host.dataset.boundCardshop="true";
  host.addEventListener("click",async e=>{
   const b=e.target.closest("#cardshop-request,#cardshop-cancel,#cardshop-check,#cardshop-export,[data-card-open]");
-  if(!b||e.currentTarget!==host||!host.isConnected)return;const active=selection;e.preventDefault();b.disabled=true;
+  if(!b||e.currentTarget!==host||!host.isConnected)return;let active=selection;e.preventDefault();b.disabled=true;
   try{
    if(b.id==="cardshop-request"){const r=await call("request_printed_card");if(!current(active))return;info.status=r.status;html();message("Kostenlose Vormerkung gespeichert.");}
    else if(b.id==="cardshop-cancel"){if(!confirm("Vormerkung stornieren?"))return;await call("cancel_printed_card");if(!current(active))return;info.status="storniert";html();message("Vormerkung storniert.");}
    else if(b.id==="cardshop-check")await verify();
    else if(b.id==="cardshop-export")await export3MF();
-   else if(b.dataset.cardOpen){if(profile.role!=="admin")throw Error("Nur Admin.");const v=++selection;verified=false;const record=await call("admin_printed_card_data_ids",{p_login_id:b.dataset.cardOpen});if(!current(v))return;await load(record);if(!current(v))return;message("Offizielle Ausweisdaten für den Druck geladen.");}
-  }catch(err){message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
+   else if(b.dataset.cardOpen){if(profile.role!=="admin")throw Error("Nur Admin.");active=++selection;await openCard(b.dataset.cardOpen,active);}
+  }catch(err){if(current(active))message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
  });
  host.addEventListener("submit",async e=>{
-  const f=e.target.closest("#cardshop-find");if(!f||e.currentTarget!==host||!host.isConnected)return;const active=selection;e.preventDefault();e.stopPropagation();const b=f.querySelector("button");b.disabled=true;
-  try{if(profile.role!=="admin")throw Error("Nur Admin.");const id=String(new FormData(f).get("login")||"").trim().toUpperCase();const v=++selection;verified=false;const record=await call("admin_printed_card_data_ids",{p_login_id:id});if(!current(v))return;await load(record);if(!current(v))return;message("Ausweis geladen, bitte QR-Code prüfen.");}
-  catch(err){message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
+  const f=e.target.closest("#cardshop-find");if(!f||e.currentTarget!==host||!host.isConnected)return;let active=selection;e.preventDefault();e.stopPropagation();const b=f.querySelector("button");b.disabled=true;
+  try{if(profile.role!=="admin")throw Error("Nur Admin.");const id=String(new FormData(f).get("login")||"").trim().toUpperCase();active=++selection;await openCard(id,active);}
+  catch(err){if(current(active))message(err.message||String(err),true);}finally{if(b.isConnected)b.disabled=false;}
  });
  host.addEventListener("change",async e=>{
   const el=e.target.closest("[data-card-state]");if(!el||e.currentTarget!==host||!host.isConnected)return;const active=selection;const old=orders.find(o=>o.login_id===el.dataset.cardState)?.status;
