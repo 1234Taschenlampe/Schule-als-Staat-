@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de" data-nfc-pilot="true" data-bug-reports-pilot="true" data-app-version="20261214-state-tax">
+<html lang="de" data-nfc-pilot="true" data-bug-reports-pilot="true" data-app-version="20261218-reports">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -29,8 +29,8 @@
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script defer src="./config.js"></script>
-  <script defer src="./features.js?v=20261214-card-identity-copy"></script>
-  <script defer src="./physical-card-shop.js?v=20261214-five-digit-live"></script>
+  <script defer src="./features.js?v=20261218-reports"></script>
+  <script defer src="./physical-card-shop.js?v=20261218-reports"></script>
   <script defer src="./roles.js"></script>
   <script defer src="./attendance.js?v=20261213-accessibility"></script>
   <script defer src="./tutorial.js?v=20261207-once"></script>
@@ -42,9 +42,9 @@
   <script defer src="./portal-extras.js?v=20261106-visa-paused"></script>
   <script defer src="./flag-voting.js?v=20261109-colour-fix"></script>
   <script defer src="./nfc-payment.js"></script>
-  <script defer src="./bug-reports.js?v=20261207-text"></script>
+  <script defer src="./bug-reports.js?v=20261218-reports"></script>
   <script defer src="./admin-mfa.js?v=20261212-mfa1"></script>
-  <script defer src="./app.js?v=20261214-support-suggestions"></script>
+  <script defer src="./app.js?v=20261218-reports"></script>
   <style>
     /* Normal document footer: only visible when scrolling to the page end. */
     #app{min-height:100dvh}
@@ -108,6 +108,7 @@
         <a href="/nutzungsregeln.html">Nutzungsregeln</a>
         <a href="/datenschutz.html#verantwortung">Kontakt und Verantwortlichkeit</a>
       </nav>
+      <button type="button" class="btn" id="sas-footer-report" hidden style="display:none">Fehler melden</button>
       <p class="sas-footer-note">Schulprojekt 2026/27 · Informationen zum Datenschutz siehe Datenschutzhinweise</p>
     </div>
   </footer>
