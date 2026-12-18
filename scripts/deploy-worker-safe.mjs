@@ -17,7 +17,7 @@ const names=[
  "index.html","datenschutz.html","nutzungsregeln.html","styles.css","features.css","tutorial.css","brand-emblem.css",
  "public-visa.css","shop-plan.css","portal-extras.css","flag-voting.css","flag-voting.js","app.js","sale-retry.js","bug-reports.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css","features.js",
  "physical-card-shop.css","physical-card-shop.js",
- "roles.js","attendance.js","tutorial.js","config.js","work-hours.js",
+ "roles.js","attendance.js","tutorial.js","config.js","admin-mfa.js","sas-recovery.html","sas-recovery.js","sas-recovery.css","work-hours.js",
  "shop-management.js","admin-credit.js","public-visa.js","shop-plan.js",
  "mobile-ui.css","portal-extras.js"
 ];
