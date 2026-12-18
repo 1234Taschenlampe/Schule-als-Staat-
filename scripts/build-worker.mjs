@@ -13,7 +13,7 @@ const names = [
   "index.html", "datenschutz.html", "nutzungsregeln.html", "styles.css", "features.css", "physical-card-shop.css", "tutorial.css",
   "brand-emblem.css", "public-visa.css", "shop-plan.css", "portal-extras.css", "flag-voting.css", "flag-voting.js",
   "app.js","sale-retry.js","bug-reports.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css", "features.js", "physical-card-shop.js", "roles.js", "attendance.js", "tutorial.js",
-  "config.js", "work-hours.js", "shop-management.js",
+  "config.js", "admin-mfa.js", "sas-recovery.html", "sas-recovery.js", "sas-recovery.css", "work-hours.js", "shop-management.js",
   "admin-credit.js", "public-visa.js", "shop-plan.js", "mobile-ui.css", "portal-extras.js"
 ];
 const flagImageNames = Array.from({length:7}, (_,i)=>"assets/flags/entwurf-"+String(i+1).padStart(2,"0")+".webp");
@@ -72,7 +72,7 @@ const worker = [
   "'X-Frame-Options':'DENY',",
   "'Permissions-Policy':'camera=(self),microphone=()',",
   "'Strict-Transport-Security':'max-age=31536000; includeSubDomains',",
-  "'Cache-Control':path==='/index.html'||path==='/datenschutz.html'||path==='/config.js'||path==='/app.js'?'no-store':'public,max-age=120',",
+  "'Cache-Control':path.endsWith('.html')||path==='/config.js'||path==='/app.js'||path==='/admin-mfa.js'||path==='/sas-recovery.js'||path==='/sas-recovery.css'?'no-store':'public,max-age=120',",
   "'Content-Security-Policy':\"default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com https://wdebwgcferieedkpqbvk.supabase.co wss://wdebwgcferieedkpqbvk.supabase.co; media-src 'self' blob:; font-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-ancestors 'none'; form-action 'self'\"",
   "};",
   "return new Response(event.request.method==='HEAD'?null:ASSETS[path],{status:200,headers});",
