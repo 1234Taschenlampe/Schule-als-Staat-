@@ -349,10 +349,29 @@
     button.style.display=show?"inline-flex":"none";
     button.onclick=show?()=>{if(!button.hidden&&allowed("bugreport"))void navigate("bugreport");}:null;
   }
+  // Capture the actual mobile tab before mount replaces the shell.
+  function rvDockSnapshot(){
+    if(!window.matchMedia("(max-width:780px) and (prefers-reduced-motion:no-preference)").matches)return null;
+    var dock=root.querySelector(".bottom-nav"),tab=dock?.querySelector(".bottom-button.active");
+    if(!tab)return null;
+    var rect=tab.getBoundingClientRect();
+    if(!rect.width)return null;
+    return {tab:tab,center:rect.left+rect.width/2,width:rect.width,keys:Array.from(dock.querySelectorAll(".bottom-button"),b=>b.dataset.nav).join("|")};
+  }
+  function rvAnimateDock(previous){
+    if(!previous)return;
+    var next=rvDockSnapshot();
+    if(!next||previous.keys!==next.keys||previous.tab.dataset.nav===next.tab.dataset.nav)return;
+    next.tab.style.setProperty("--rv-dock-shift",(previous.center-next.center)+"px");
+    next.tab.style.setProperty("--rv-dock-scale",String(previous.width/next.width));
+    next.tab.classList.add("rv-dock-slide");
+  }
   function mount(content){
+    var previousDock=rvDockSnapshot();
     footerReport(true);
     var first=(state.profile&&state.profile.display_name||"S").slice(0,2).toUpperCase();
     root.innerHTML='<a class="skip-link" href="#main-content">Zum Inhalt</a><div class="app-shell"><aside class="sidebar"><a class="brand" href="#home" data-nav="home" aria-label="Roth Vegas – Übersicht"><div class="brand-mark">S/S</div><div><div class="brand-name">Roth Vegas</div><div class="brand-sub">Schule als Staat</div></div></a><nav class="nav-links" aria-label="Hauptnavigation">'+nav(false)+'</nav><div class="sidebar-foot"><button class="sidebar-profile" data-nav="settings"><span class="avatar">'+esc(first)+'</span><span><strong>'+esc(state.profile.display_name)+'</strong><small>'+roleLabel()+'</small></span></button><a class="project-social" href="https://www.instagram.com/schule.als.staat_rng/" target="_blank" rel="noopener noreferrer">Projekt auf Instagram ↗</a></div></aside><div class="main-area"><header class="topbar"><div class="topbar-left"><strong class="topbar-name">Roth Vegas</strong> <span aria-hidden="true">/</span> <b>'+esc(label(state.page))+'</b></div><div class="topbar-right"><button class="search-trigger" data-action="open-search" aria-label="Räume, Shops, Termine und Bereiche durchsuchen">'+icon("search")+'<span>Alles suchen</span><kbd>⌘ K</kbd></button><button class="profile-trigger" data-nav="settings" aria-label="Profil öffnen: '+esc(first)+'"><span class="avatar" aria-hidden="true">'+esc(first)+'</span></button></div></header><main class="content" id="main-content" tabindex="-1">'+content+'</main><footer class="page-footer">Schule als Staat <span>Projektwoche 2027</span></footer></div><nav class="bottom-nav" aria-label="Mobile Hauptnavigation">'+nav(true)+'</nav></div>'+searchDialog();
+    rvAnimateDock(previousDock);
     if(state.page==="register"){renderQRCode();updateTaxPreviews();var cashForm=document.getElementById("cash-form");if(cashForm)updateCashRetry(cashForm);}
   }
   function setup(){
