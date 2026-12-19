@@ -648,3 +648,39 @@ h2 { letter-spacing:-.025em; }
 @media (prefers-reduced-motion:reduce) {
   .bottom-nav .bottom-button.rv-dock-slide.active::before { animation:none; }
 }
+
+/* Overview: use typography and dividers rather than nested cards. */
+.content > .portal-directory {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:24px; align-items:start;
+}
+.content > .portal-directory .module-group { min-width:0; }
+.content > .portal-directory .module-group .section-heading,
+.content > .portal-directory .module-group:first-child .section-heading { margin:0 0 8px; }
+.content > .portal-directory .section-heading h2 {
+  font-size:15px; font-weight:680; color:var(--ink); letter-spacing:-.01em;
+}
+.content > .portal-directory .module-grid {
+  padding:0; border:0; border-top:1px solid var(--border); border-radius:0;
+  background:transparent;
+}
+.content > .portal-directory .module-tile,
+.content > .portal-directory .module-tile.sas-preview-locked {
+  border-radius:0; min-height:58px; padding:10px 4px; background:transparent;
+  border:0; border-bottom:1px solid var(--border); box-shadow:none; gap:12px;
+}
+.content > .portal-directory .module-tile:not(:disabled):hover { background:var(--roth-soft); }
+.content > .portal-directory .module-copy strong { font-size:14px; font-weight:620; line-height:1.3; }
+.content > .portal-directory .module-copy>span { font-size:12px; line-height:1.45; margin-top:3px; }
+.content > .portal-directory .module-arrow { color:var(--muted); }
+.content > .portal-directory .module-tile.sas-preview-locked .module-copy { color:var(--muted); }
+.content > .portal-directory .module-tile:last-child { border-bottom:1px solid var(--border); }
+.content .section-heading { gap:8px 16px; }
+.content .section-heading h2 { font-weight:680; letter-spacing:-.02em; }
+@media (min-width:1000px) {
+  .content > .portal-directory { grid-template-columns:repeat(2,minmax(0,1fr)); gap:28px 36px; }
+}
+@media (max-width:780px) {
+  .content > .portal-directory { gap:22px; }
+  .content > .portal-directory .module-copy>span { font-size:12px; }
+  .bottom-nav .bottom-button:not(:disabled):not([aria-disabled="true"]):active { transform:none; }
+}
