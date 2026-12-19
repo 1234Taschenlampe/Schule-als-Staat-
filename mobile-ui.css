@@ -465,3 +465,142 @@
 @media(max-width:360px){
   .citizen-shortcuts .citizen-shortcut > span:last-child {font-size:13px;}
 }
+
+/* Roth Vegas premium interface — shared product tokens, after the legacy
+   responsive rules. Keep role navigation and financial states unchanged. */
+:root {
+  --roth-forest: #194d38;
+  --roth-green: #194d38;
+  --roth-ink: #202724;
+  --roth-tint: #e7efe9;
+  --roth-line: #dce3df;
+  --roth-soft: #f0f4f1;
+  --ink: var(--roth-ink);
+  --muted: #52615a;
+  --border: var(--roth-line);
+  --canvas: #f8f9f8;
+  --surface: #fff;
+  --accent: var(--roth-green);
+  --accent-hover: #123c2b;
+  --radius: 12px;
+  --control-radius: 8px;
+  --rv-space-1: 4px;
+  --rv-space-2: 8px;
+  --rv-space-3: 12px;
+  --rv-space-4: 16px;
+  --rv-space-6: 24px;
+  --rv-space-8: 32px;
+  --rv-focus: #196441;
+  --rv-fast: 120ms;
+  --rv-normal: 180ms;
+  --rv-enter: 240ms;
+  --rv-ease: cubic-bezier(.22, 1, .36, 1);
+  --shadow: 0 1px 2px rgb(20 39 29 / 4%);
+}
+html { background:var(--canvas); }
+body { color:var(--ink); }
+.app-shell, .welcome { --roth-line:#dce3df; }
+.app-shell, .main-area { background:var(--canvas); }
+.sidebar { background:#f3f5f3; border-right-color:var(--border); }
+.sidebar .brand { padding-bottom:var(--rv-space-6); }
+.sidebar .brand-name { font-size:16px; letter-spacing:-.025em; }
+.nav-group { margin-top:var(--rv-space-6); }
+.nav-kicker { color:var(--muted); font-size:11px; letter-spacing:.025em; }
+.nav-button { border:1px solid transparent; gap:10px; font-weight:500; }
+.nav-button.active { border-color:#d2dfd5; background:var(--roth-tint); color:var(--accent); font-weight:650; }
+.topbar { background:var(--surface); border-color:var(--border); }
+.topbar-left { font-size:13px; }
+.topbar-left b { color:var(--ink); font-weight:600; }
+.search-trigger { padding-inline:var(--rv-space-3); border:1px solid var(--border); border-radius:var(--control-radius); background:#f8f9f8; }
+.search-trigger kbd { color:var(--muted); }
+.content .page-heading h1, .sas-heading h1 {
+  font-size:clamp(26px, 3vw, 34px); font-weight:680; letter-spacing:-.035em; line-height:1.18;
+}
+.content .page-heading .lead, .sas-heading p { font-size:14px; line-height:1.6; color:var(--muted); }
+.page-heading { margin-bottom:var(--rv-space-6); }
+.page-heading .eyebrow:empty, .page-heading .lead:empty { display:none; }
+.content .page-heading .eyebrow, .sas-kicker { font-size:11px; letter-spacing:.055em; margin-bottom:var(--rv-space-2); }
+h2 { letter-spacing:-.025em; }
+.card, .sas-panel { border-radius:var(--radius); box-shadow:var(--shadow); }
+.sas-panel .sas-item { border-radius:var(--control-radius); background:var(--canvas); padding:var(--rv-space-4); }
+.sas-space, .sas-columns { gap:var(--rv-space-6); }
+.sas-list, .grid { gap:var(--rv-space-4); }
+.sas-item p, .item-meta, .stat-caption { font-size:13px; line-height:1.5; }
+.sas-item h3, .item-title { font-size:14px; }
+.stat-value, .item-amount, .fancy-number { font-variant-numeric:tabular-nums; }
+.btn, .sas-btn { font-size:13px; font-weight:600; border-radius:var(--control-radius); box-shadow:none; }
+.field, .sas-field input, .sas-field textarea, .sas-field select { border-radius:var(--control-radius); border-color:#c8d2cb; }
+.form-group label, .sas-field>span { font-size:13px; }
+:is(button,a,input,select,textarea,summary):focus-visible { outline:2px solid var(--rv-focus); outline-offset:3px; }
+.field:focus-visible, .sas-field input:focus-visible, .sas-field textarea:focus-visible, .sas-field select:focus-visible {
+  outline:2px solid var(--rv-focus); outline-offset:2px; border-color:var(--accent);
+}
+.citizen-balance { padding:var(--rv-space-6); border-radius:var(--radius); }
+.citizen-balance .stat-value { letter-spacing:-.04em; }
+.citizen-balance .btn.subtle:focus-visible { outline-color:#fff; }
+.citizen-actions.citizen-shortcuts { gap:var(--rv-space-3); }
+.citizen-actions.citizen-shortcuts .citizen-shortcut { min-height:84px; border-radius:var(--radius); }
+.citizen-more .home-modules, .portal-directory .module-grid, .citizen-ledger .list {
+  border-radius:var(--radius); background:var(--surface);
+}
+.admin-overview { gap:var(--rv-space-8); }
+.admin-section h2 { font-size:17px; padding-bottom:var(--rv-space-3); }
+.admin-destination { font-size:14px; min-height:52px; padding:10px var(--rv-space-2); border-radius:6px; }
+.admin-destination small { font-size:12px; line-height:1.45; }
+.sas-space .sas-hub-item, .sas-space .sas-hub-link { border-radius:var(--control-radius); }
+#portal-search { border-radius:var(--radius); border-color:var(--border); box-shadow:0 18px 48px rgb(16 31 22 / 18%); }
+#portal-search::backdrop { background:rgb(19 34 25 / 36%); backdrop-filter:none; }
+#portal-search .search-field { border-radius:var(--control-radius); }
+.welcome-login-brand { background:#f0f4f1; border-color:var(--border); color:var(--ink); }
+.welcome-login-brand .welcome-hero { font-weight:680; letter-spacing:-.04em; }
+.welcome-login-brand .roth-flag { border-radius:4px; }
+.welcome-side { background:var(--surface); }
+.login-box h1 { font-size:32px; letter-spacing:-.035em; }
+.login-box .lead, .login-box .field-help { font-size:13px; }
+.login-box .btn.primary { min-height:48px; }
+.toast { border-radius:var(--radius); box-shadow:0 8px 24px rgb(20 39 29 / 16%); }
+/* A flag is content, not a looping decorative loading indicator. */
+.sas-flag-fabric { animation:none; will-change:auto; }
+
+@media (min-width:781px) {
+  .sidebar { flex-basis:232px; }
+  .content { padding-top:var(--rv-space-8); }
+  .topbar { height:60px; }
+  .welcome-login-brand { padding:clamp(32px, 5vw, 76px); }
+}
+@media (max-width:780px) {
+  .content { padding-inline:clamp(14px, 4vw, 24px); }
+  .topbar, .bottom-nav { background:var(--surface); }
+  .topbar .search-trigger { border-color:transparent; background:transparent; }
+  .content .page-heading h1, .sas-heading h1 { font-size:clamp(24px, 6vw, 30px); }
+  .citizen-balance { padding:var(--rv-space-4); }
+  .sas-space,.sas-columns { gap:var(--rv-space-4); }
+  .bottom-nav .bottom-button { border-radius:var(--control-radius); }
+  .bottom-nav .bottom-button.active::before { border-width:2px; }
+  .welcome-login-brand { padding:var(--rv-space-4) 20px; }
+  .welcome-login-brand .welcome-hero { font-size:clamp(24px, 7vw, 36px); }
+  .login-box h1 { font-size:28px; }
+  #portal-search { border-radius:var(--radius) var(--radius) 0 0; }
+}
+/* Motion communicates actual interaction only: no animation on silent data
+   refresh or payment balance, no forced delays, no persistent shimmer. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.nav-button,.bottom-button,.btn,.sas-btn,.citizen-row,.module-tile,.admin-destination,.search-trigger,.sas-hub-link):not(:disabled) {
+    transition:background-color var(--rv-fast) ease, border-color var(--rv-fast) ease,
+      color var(--rv-fast) ease, transform var(--rv-fast) var(--rv-ease), box-shadow var(--rv-fast) ease;
+  }
+  @media (hover:hover) and (pointer:fine) {
+    .nav-button:not(.active):not(:disabled):hover, .search-trigger:hover { background:var(--roth-soft); }
+    .admin-destination:hover { background:var(--roth-tint); }
+    .citizen-actions.citizen-shortcuts .citizen-shortcut:not(:disabled):hover { border-color:#a8bcae; }
+  }
+  :is(.btn,.sas-btn,.citizen-shortcut,.bottom-button):not(:disabled):not([aria-disabled="true"]):active { transform:scale(.98); }
+  .rv-page-enter { animation:rv-page-in var(--rv-enter) var(--rv-ease); }
+  #portal-search[open], .sas-onboarding[open] { animation:rv-dialog-in var(--rv-normal) var(--rv-ease); }
+  .toast { animation:rv-dialog-in var(--rv-normal) var(--rv-ease); }
+  @keyframes rv-page-in { from { opacity:.87; } to { opacity:1; } }
+  @keyframes rv-dialog-in { from { opacity:.8; transform:translateY(5px); } to { opacity:1; transform:none; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-page-enter, #portal-search[open], .sas-onboarding[open], .toast { animation:none; }
+}
