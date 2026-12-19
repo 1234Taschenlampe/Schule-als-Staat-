@@ -20,7 +20,7 @@ Die vorhandenen semantischen Variablen werden in der letzten gemeinsamen Systems
 | Panel / Kontrolle | `--radius` / `--control-radius` | 12 / 8 px |
 
 - Systemschrift (SF/Segoe UI/Roboto-Fallback), keine externen Fonts oder zusätzlichen Anfragen. Überschriften 26–34 px; normale UI-Texte 13–15 px. Eingabefelder 16 px oder größer, Geldwerte mit Tabellenziffern. Lange Inhalte umbrechen lassen.
-- Abstände in 4/8/12/16/24/32 px. Flache Listen für Navigation und Verwaltung, Karte nur für eine eigenständige Einheit (Guthaben, Ausweis, Formular). Kategorie und Status nur zeigen, wenn sie Information tragen.
+- Abstände in 4/8/12/16/24/32 px. Flache Listen für Navigation und Verwaltung, insbesondere das Bereichsverzeichnis mit Trennlinien statt zusätzlicher Karten, Karte nur für eine eigenständige Einheit (Guthaben, Ausweis, Formular). Kategorie und Status nur zeigen, wenn sie Information tragen.
 - Ein primärer Handlungsschritt je Kontext. Keine irreführenden Statusanzeigen, künstlichen Kennzahlen, überflüssigen Eyebrows, Icons, Marketingphrasen, generischen Verläufe, Glassmorphism oder Zieranimationen.
 - Mobile zuerst: feste rollenabhängige Navigation, Safe-Area, mindestens 44 px für Hauptaktionen, kein horizontales Dokument-Scrolling bei 320 px. Tabellen dürfen innerhalb des vorgesehenen Containers scrollen. Desktop nutzt Seitenleiste, übersichtliche Arbeitsbereiche und klare Trennlinien.
 - WCAG 2.2 AA als Ziel, nicht als behauptete Zertifizierung. Sichtbarer Fokus, verständliche Labels, Fehlermeldung mit Text, Status nie nur über Farbe. Textkontrast mindestens 4,5:1 bei normalem Text; Zustände und Grenzen individuell prüfen.
