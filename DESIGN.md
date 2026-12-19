@@ -1,6 +1,6 @@
 # Roth Vegas: Produktdesign
 
-Gültig für die Weboberfläche auf dem Release-Zweig. Ziel ist eine eigenständige, funktionale Plattform für die Projektwoche. Linear ist eine Referenz für Präzision und Informationsdichte; Apple für Typografie, direkte Rückmeldung und natürliche Bewegung. Keine Kopie fremder Oberflächen oder Marken. Die grün-weiße Projektflagge und das Staatsgrün bleiben erhalten.
+Gültig für die Weboberfläche auf dem Release-Zweig. Ziel ist eine eigenständige, funktionale Plattform für die Projektwoche. Linear ist eine Referenz für Präzision und Informationsdichte; Apple für Typografie, direkte Rückmeldung und natürliche Bewegung. Keine Kopie fremder Oberflächen oder Marken. Das mobile Dock ist eine bewusst begrenzte Ausnahme vom Glassmorphism-Verzicht: schwebendes, halbtransparentes Glas mit deckendem Fallback, einer einzigen beweglichen Auswahlkapsel und ohne dekorative Glaseffekte im restlichen Portal. Die grün-weiße Projektflagge und das Staatsgrün bleiben erhalten.
 
 ## Visuelles System
 
@@ -32,6 +32,7 @@ Die vorhandenen semantischen Variablen werden in der letzten gemeinsamen Systems
 | Hover, Druck, Auswahl | 120 ms | Farbe/Border, Druck maximal 2 % Skalierung |
 | Dialog und Toast | 180 ms | kleines Einblenden, maximal 5 px Verschiebung |
 | Tatsächlicher Seitenwechsel | 240 ms | kurze Opazitätsänderung nur im Hauptinhalt |
+| Mobile Tab-Auswahl | 340 ms | Auswahlkapsel gleitet zwischen den tatsächlichen Tabpositionen; bei Rollenwechsel oder gleichem Tab kein Gleiten |
 
 Kurve `cubic-bezier(.22,1,.36,1)` für Bewegung; keine Animation des gesamten App-Shells, keine Verzögerung von Eingabe oder Daten. Nur explizite Navigation setzt `rv-page-enter`, nicht Hintergrund-Refresh, erneutes Rendern derselben Seite oder Polling. Animationen opt-in via `prefers-reduced-motion: no-preference`. Nicht animieren: Guthaben-/Zahlungsbetrag, QR-Code, Ergebnis eines Sicherheitschecks oder fortlaufende Flaggenbewegung. Kein Timer, der einen Erfolg simuliert. Bestehende funktionale 3D-Vorschau/Flaggenauswahl bleibt interaktiv.
 
