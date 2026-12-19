@@ -172,7 +172,12 @@
       node.setAttribute("aria-live", "polite");
       return node;
     };
-    function feedback(node, message) { if (live(node)) node.textContent = message; }
+    function feedback(node, message) {
+      if (live(node)) {
+        node.removeAttribute("data-sas-accepted");
+        node.textContent = message;
+      }
+    }
     async function rpc(name, payload) {
       const result = await api.rpc(name, payload);
       if (!result || typeof result !== "object" || result.error !== null ||
@@ -289,6 +294,8 @@
         return;
       }
       sending = true;
+      send.setAttribute("aria-busy", "true");
+      receipt.removeAttribute("data-sas-accepted");
       send.disabled = screenshot.disabled = removePhoto.disabled = true;
       feedback(receipt, "Meldung wird gesendet …");
       try {
@@ -302,6 +309,7 @@
           clearPhoto();
           area.value = Object.hasOwn(pageAreas, page) ? pageAreas[page] : "other";
           feedback(receipt, "Meldung eingegangen. Referenz: " + id);
+          receipt.setAttribute("data-sas-accepted", "true");
         }
       } catch (error) {
         const code = error?.code;
@@ -311,7 +319,10 @@
           "Die Meldung wurde nicht bestätigt. Dein Text wurde nicht gelöscht.");
       } finally {
         sending = false;
-        if (live(form)) send.disabled = screenshot.disabled = removePhoto.disabled = false;
+        if (live(form)) {
+          send.removeAttribute("aria-busy");
+          send.disabled = screenshot.disabled = removePhoto.disabled = false;
+        }
       }
     });
 

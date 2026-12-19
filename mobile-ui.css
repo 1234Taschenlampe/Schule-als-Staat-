@@ -465,3 +465,51 @@
 @media(max-width:360px){
   .citizen-shortcuts .citizen-shortcut > span:last-child {font-size:13px;}
 }
+
+/* Small, purposeful feedback; no requests, delayed navigation or new libraries. */
+.sas-format-valid { color:var(--roth-forest); font-weight:600; }
+.sas-format-valid::before,
+[data-sas-accepted="true"]::before {
+  content:"";
+  display:inline-block;
+  width:.4em;
+  height:.72em;
+  margin:0 .65em .12em .15em;
+  border:solid currentColor;
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg);
+  vertical-align:middle;
+}
+[data-sas-accepted="true"] { color:var(--roth-forest); font-weight:600; }
+button[aria-busy="true"]:disabled { cursor:wait; }
+button[aria-busy="true"]::after {
+  content:"";
+  display:inline-block;
+  width:.85em;
+  height:.85em;
+  flex:0 0 auto;
+  border:2px solid currentColor;
+  border-right-color:transparent;
+  border-radius:50%;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(button.btn,button.sas-btn,button.citizen-shortcut,button.module-tile,button.bottom-button):not(:disabled) {
+    transition:transform 110ms ease-out,background-color 150ms ease,border-color 150ms ease;
+  }
+  :is(button.btn,button.sas-btn,button.citizen-shortcut,button.module-tile,button.bottom-button):not(:disabled):active {
+    transform:scale(.975);
+  }
+  button[aria-busy="true"]::after { animation:sas-pending-spin .85s linear 8; }
+  #toast-root .toast { animation:sas-toast-arrive 150ms ease-out both; }
+  [data-sas-accepted="true"] { animation:sas-receipt-arrive 160ms ease-out both; }
+  @keyframes sas-pending-spin { to { transform:rotate(360deg); } }
+  @keyframes sas-toast-arrive { from { opacity:.65; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes sas-receipt-arrive { from { opacity:.7; } to { opacity:1; } }
+}
+@media (max-width:780px) and (prefers-reduced-motion:no-preference) {
+  .bottom-button.sas-dock-slide.active::before { animation:sas-dock-arrive 180ms cubic-bezier(.2,.7,.3,1) both; }
+  @keyframes sas-dock-arrive {
+    from { transform:translateX(var(--sas-nav-shift,0px)); }
+    to { transform:translateX(0); }
+  }
+}
