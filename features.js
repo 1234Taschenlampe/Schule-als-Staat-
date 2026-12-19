@@ -487,9 +487,9 @@ here.addEventListener("submit",async event=>{
  if(!f)return;
  event.preventDefault();event.stopPropagation();
  if(busy)return;busy=true;
- const b=f.querySelector('button[type=submit]');if(b)b.disabled=true;
+ const b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.setAttribute('aria-busy','true');}
  try{await submit(f.dataset.featureForm,f);await refresh();feedback("Änderung erfolgreich gespeichert.");}
- catch(e){setError(e);}finally{busy=false;if(b)b.disabled=false;}
+ catch(e){setError(e);}finally{busy=false;if(b){b.removeAttribute("aria-busy");b.disabled=false;}}
 });
 here.addEventListener("click",async event=>{
  const b=event.target.closest('[data-feature-action]');if(!b)return;
