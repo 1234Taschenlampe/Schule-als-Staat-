@@ -1,3 +1,11 @@
+# Verbindliche Roth-Vegas-Designregeln
+
+- `DESIGN.md` ist die verbindliche Quelle für Farbrollen, Typografie, Abstände, Komponenten, responsive Layouts, Motion und Abnahme. Linear-Präzision und Apple-typische Bewegung sind Referenzen, keine Oberflächenkopie.
+- Bestehende semantische CSS-Tokens und Komponenten verwenden. Neue Oberflächen müssen die grün-weiße Identität, flache Verwaltungslisten, funktionale Status und eindeutige Aktionen respektieren. Keine dekorativen Verläufe, Karten ohne Zweck, generischen KI-Texte oder simulierten Daten.
+- Animation nur als Reaktion auf eine echte Interaktion, mit `prefers-reduced-motion`; Hintergrund-Updates starten keine Seitenanimation. Geldwerte, QR-Codes und Authentifizierungsergebnisse niemals künstlich als Erfolg animieren.
+- Vor der Freigabe `node --test tests/premium-design.mjs` sowie die vorhandenen Build-, Funktions-, Rollen- und Browserprüfungen ausführen. Nicht ausgeführte Tests ausdrücklich benennen.
+- Kostenbudget 0 EUR; keine zusätzlichen externen Fonts, Tracker oder Animationsbibliotheken. Sicherheits- und Datenpfade unangetastet lassen. Release-Branch und Live-Assets abgleichen, keine Veröffentlichung aus dem veralteten main.
+
 # Canonical V6 direction (supersedes any V3 restoration notes below)
 
 - **Cloudflare is the SOLE official host:** https://schule-als-staat.schule-als-staat-jfe.workers.dev/ — do not publish a second independent GitHub Pages copy. Keep GitHub Pages redirect-only for old links. Repo remains the source of truth; update Cloudflare Worker after approved frontend changes; commits alone do not auto-deploy to Worker.
@@ -5,7 +13,7 @@
 - **Offizieller Staatsname: Roth Vegas.** Schreibweise ohne Klammern; Projektbezeichnung „Schule als Staat“ und technische Identifikatoren bleiben bestehen.
 - **Produktion nur nach Abnahme.** Der Worker kann zusätzliche Live-Dateien enthalten. Kein Komplettaustausch; zuerst Live-Basis gegen Git prüfen. Siehe `docs/ROTH_VEGAS_RELEASE.md`.
 - **DO NOT restore, publish or link old V3 HTML designs.** Keep the original archived at `archive/SaS_ONE_Prototyp_v3.html` only for feature specification.
-- The only user-facing frontend is `index.html` + `app.js` + `features.js` with `styles.css` + `features.css`. One consistent Apple-inspired responsive system.
+- The only user-facing frontend is `index.html` + `app.js` + `features.js` with `styles.css` + `features.css`. One consistent, original Roth Vegas premium design system; see `DESIGN.md`.
 - All user-facing features must use real Supabase storage and authorization, never fabricated demo purchases, IDs, votes, rentals or news. Incomplete features must state exactly what remains.
 - V6 business features live in `supabase/v6_integrated_portal.sql`; safety enhancements in `supabase/v6_1_data_safety.sql` and `supabase/v6_btree_gist_schema_hardening.sql`.
 - Test `node --test tests/v6-functional-source-check.mjs`, the existing V4 tests, the static Pages build, and real multi-account flows before claiming readiness.
