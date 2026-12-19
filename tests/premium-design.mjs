@@ -11,8 +11,8 @@ const html = read('index.html');
 test('premium tokens, source syntax and cache revision are present', () => {
   assert.ok(css);
   for (const token of ['--rv-fast','--rv-normal','--rv-enter','--rv-ease','--rv-focus']) assert.ok(css.includes(token));
-  assert.match(html, /mobile-ui\.css\?v=20261219-premium/);
-  assert.match(html, /app\.js\?v=20261219-premium/);
+  assert.match(html, /mobile-ui\.css\?v=20261219-glass-dock/);
+  assert.match(html, /app\.js\?v=20261219-glass-dock/);
   new vm.Script(app);
   assert.match(read('scripts/build-static.sh'), /mobile-ui\.css/);
   assert.match(read('scripts/build-worker.mjs'), /"mobile-ui\.css"/);
@@ -46,4 +46,32 @@ test('guidelines bind product design to existing safety and release checks', () 
   assert.match(read('AGENTS.md'), /DESIGN\.md/);
   assert.match(read('DESIGN.md'), /RLS\/RPCs/);
   assert.match(read('DESIGN.md'), /ROTH_VEGAS_RELEASE\.md/);
+});
+
+test('glass dock slides by measured positions only within the same role and honors reduced motion', () => {
+  const code=app.slice(app.indexOf('  function rvDockSnapshot()'),app.indexOf('  function mount(content)'));
+  let motion=true,current;
+  const context={window:{matchMedia:()=>({matches:motion})},root:{querySelector:()=>current}};
+  vm.runInNewContext(code,context);
+  function select(nav,left,width=70,keys=['home','apps','pay','settings']){
+    const vars={},classes=[];
+    const tab={dataset:{nav},getBoundingClientRect:()=>({left,width}),style:{setProperty:(k,v)=>vars[k]=v},classList:{add:x=>classes.push(x)}};
+    current={querySelector:()=>tab,querySelectorAll:()=>keys.map(nav=>({dataset:{nav}}))};
+    return {vars,classes};
+  }
+  select('home',10,70);
+  const previous=context.rvDockSnapshot();
+  const next=select('pay',150,90);
+  context.rvAnimateDock(previous);
+  assert.equal(next.vars['--rv-dock-shift'],'-150px');
+  assert.equal(next.vars['--rv-dock-scale'],String(70/90));
+  assert.deepEqual(next.classes,['rv-dock-slide']);
+  const samePrevious=context.rvDockSnapshot();
+  const same=select('pay',150,90);
+  context.rvAnimateDock(samePrevious);assert.deepEqual(same.classes,[]);
+  const changed=select('settings',210,70,['home','settings']);context.rvAnimateDock(previous);assert.deepEqual(changed.classes,[]);
+  motion=false;assert.equal(context.rvDockSnapshot(),null);
+  assert.match(css,/backdrop-filter:blur\(20px\) saturate\(155%\)/);
+  assert.match(css,/rv-dock-glide 340ms/);
+  assert.match(css,/var\(--rv-dock-shift,0px\)/);
 });
