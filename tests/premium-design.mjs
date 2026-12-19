@@ -75,3 +75,10 @@ test('glass dock slides by measured positions only within the same role and hono
   assert.match(css,/rv-dock-glide 340ms/);
   assert.match(css,/var\(--rv-dock-shift,0px\)/);
 });
+
+test('directory keeps role-filtered destinations and uses flat grouped lists',()=>{
+  assert.match(app,/var pages=g\[1\]\.filter\(visible\)/);
+  assert.match(app,/pages\.map\(moduleRow\)/);
+  assert.match(css,/\.content > \.portal-directory \.module-grid \{[\s\S]*?border-radius:0;/);
+  assert.match(css,/\.content > \.portal-directory \{ grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+});
