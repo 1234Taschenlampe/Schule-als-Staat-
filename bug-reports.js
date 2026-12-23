@@ -477,7 +477,7 @@
         return article;
       }
       async function load(append) {
-        if (loading || !live(admin) || (append && !cursor)) return;
+        if (loading || !live(admin) || !admin.open || (append && !cursor)) return;
         loading = true;
         more.disabled = reload.disabled = true;
         if (!append) {
@@ -495,13 +495,14 @@
           if (!Array.isArray(rows) || rows.length > pageSize || rows.some(row =>
               !row || !uuid.test(text(row.id)) || !Object.hasOwn(statuses, row.status) ||
               displayDate(row.created_at) === "–")) throw Error();
-          if (!live(admin) || queueVersion !== version) return;
+          if (!live(admin) || !admin.open || queueVersion !== version) return;
           list.append(...rows.map(row => rowElement(row, version)));
           cursor = rows.length === pageSize ? rows.at(-1) : null;
           more.hidden = !cursor;
           feedback(state, list.children.length ? list.children.length + " Meldungen angezeigt." : "Keine Fehlermeldungen vorhanden.");
         } catch {
-          feedback(state, "Meldungen konnten nicht geladen werden. Prüfe deinen Zugriff oder versuche es erneut.");
+          if (live(admin) && admin.open && queueVersion === version)
+            feedback(state, "Meldungen konnten nicht geladen werden. Prüfe deinen Zugriff oder versuche es erneut.");
         } finally {
           if (queueVersion === version) {
             loading = false;
