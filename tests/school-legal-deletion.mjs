@@ -11,7 +11,17 @@ test('first login requires two distinct, unchecked acknowledgements, not a blank
  assert.match(app,/name="rules_accepted" required/);
  assert.doesNotMatch(app,/name="notice_read" checked/);
  assert.doesNotMatch(app,/name="rules_accepted" checked/);
- assert.match(app,/rpc\("acknowledge_school_legal"/);
+ const current=read("docs/legal-version-2026-12-04.sql");
+ for(const form of ["school-legal-form","roster-first-password-form"]){
+  const block=app.slice(app.indexOf('if(form.id==="'+form+'")'),app.indexOf('await rpc("acknowledge_school_legal_v2"',app.indexOf('if(form.id==="'+form+'")'))+155);
+  assert.match(block,/data\.get\("notice_read"\)!=="on"\|\|data\.get\("rules_accepted"\)!=="on"/);
+  assert.match(block,/rpc\("acknowledge_school_legal_v2",\{p_notice_read:true,p_rules_accepted:true,p_notice_version:"2026-11-03",p_rules_version:"2026-12-04"\}\)/);
+ }
+ assert.match(current,/p_notice_read is distinct from true or p_rules_accepted is distinct from true/);
+ assert.match(current,/p_notice_version is distinct from '2026-11-03' or p_rules_version is distinct from '2026-12-04'/);
+ assert.match(current,/REVOKE ALL ON FUNCTION public\.acknowledge_school_legal_v2\(boolean,boolean,text,text\) FROM PUBLIC,anon/);
+ assert.doesNotMatch(app,/rpc\("acknowledge_school_legal"/);
+ assert.match(current,/CREATE OR REPLACE FUNCTION public\.acknowledge_school_legal\(p_notice_read boolean,p_rules_accepted boolean\) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS \$function\$ BEGIN RAISE EXCEPTION 'Bitte lade die Seite neu; Dokumentversion veraltet' USING ERRCODE='22023'; END \$function\$;/);
  assert.match(sql,/acknowledged_at timestamptz/);
  assert.match(sql,/notice_version='2026-11-03'/);
 });

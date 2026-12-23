@@ -13,7 +13,7 @@ const names = [
   "index.html", "datenschutz.html", "nutzungsregeln.html", "styles.css", "features.css", "physical-card-shop.css", "tutorial.css",
   "brand-emblem.css", "public-visa.css", "shop-plan.css", "portal-extras.css", "flag-voting.css", "flag-voting.js",
   "app.js","sale-retry.js","bug-reports.js","nfc-payment.js","visa-vorort.html","visa-vorort.js","visa-vorort.css", "features.js", "physical-card-shop.js", "roles.js", "attendance.js", "tutorial.js",
-  "config.js", "admin-mfa.js", "sas-recovery.html", "sas-recovery.js", "sas-recovery.css", "work-hours.js", "shop-management.js",
+  "config.js", "admin-mfa.js", "sas-recovery.js", "work-hours.js", "shop-management.js",
   "admin-credit.js", "public-visa.js", "shop-plan.js", "mobile-ui.css", "portal-extras.js"
 ];
 const flagImageNames = Array.from({length:7}, (_,i)=>"assets/flags/entwurf-"+String(i+1).padStart(2,"0")+".webp");
@@ -64,6 +64,7 @@ const worker = [
   "const bytes=Uint8Array.from(atob(ASSETS[path]),c=>c.charCodeAt(0));",
   "return new Response(event.request.method==='HEAD'?null:bytes,{status:200,headers:{'Content-Type':'image/webp','Cache-Control':'public,max-age=3600','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});",
   "}",
+  "if(['/sas-recovery.html','/sas-recovery.css'].includes(path))return new Response(event.request.method==='HEAD'?null:'Not Found',{status:410,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':\"default-src 'none'; frame-ancestors 'none'\"}});",
   "if(!(path in ASSETS))return new Response('Not Found',{status:404,headers:{'X-Content-Type-Options':'nosniff'}});",
   "const headers={",
   "'Content-Type':TYPES[path],",

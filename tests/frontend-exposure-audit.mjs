@@ -20,5 +20,9 @@ test("project legal links are at the document bottom, not fixed over the mobile 
   assert.match(page, /href="\/nutzungsregeln\.html"/);
   assert.ok(page.indexOf('<footer class="sas-site-footer"') > page.indexOf('<div id="app"'));
   assert.doesNotMatch(page, /sas-legal-link|\.sas-terms-link/);
-  assert.match(page, /\.sas-site-footer\{position:relative;/);
+  const footerRules = [...page.matchAll(/\.sas-site-footer\s*\{([^}]+)\}/g)].map(m=>m[1]);
+  assert.ok(footerRules.some(rule=>/(?:^|;)\s*position\s*:\s*relative\s*(?:;|$)/.test(rule)));
+  for (const css of [page,read("styles.css"),read("mobile-ui.css"),read("features.css")]) {
+    assert.doesNotMatch(css,/\.sas-site-footer\s*\{[^}]*position\s*:\s*(fixed|sticky)\b/i);
+  }
 });

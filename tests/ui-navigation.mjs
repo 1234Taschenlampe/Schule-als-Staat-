@@ -7,21 +7,23 @@ async function launch(role='member',email='ui@example.test',stubPublicVisa=false
  const listeners={},intervals=[];
  const root={innerHTML:'',querySelector:()=>null,addEventListener:(k,v)=>listeners[k]=v};
  const windowListeners={},visaRoot={innerHTML:''};
+ const mfaHost={innerHTML:'',isConnected:true,querySelector:()=>({})},mfaMounts=[];
  const featureRoot={innerHTML:'',textContent:'',isConnected:true,addEventListener(){},querySelector(){return null;}};
  const user={id:'73abccce-04ad-49c0-a6b0-39234bc369c7',email};
  const profile={id:user.id,display_name:'Alex <Beispiel>',role,vote_eligible:true};
  const rows={profiles:profile,wallets:{balance_cents:12345},wallet_ledger:[],cash_sales:[],payment_requests:[]};
- const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:name==='my_sas_identity'?identity:[],error:null}),auth:{getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
- const document={documentElement:{dataset:{}},getElementById:id=>id==='app'?root:id==='toast-root'?{appendChild:()=>{}}:id==='sas-visa-public-root'?visaRoot:id==='sas-live-module'?featureRoot:null,addEventListener:()=>{},querySelector:()=>null,activeElement:null,hidden:false};
- const window={NV_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'public'},supabase:{createClient:()=>api},addEventListener:(key,callback)=>windowListeners[key]=callback,scrollTo:()=>{},scrollY:0};
+ const api={from:table=>{const q=new Proxy({},{get:(_,p)=>p==='then'?(ok)=>Promise.resolve(ok({data:rows[table]??[],error:null})):()=>q});return q;},rpc:async(name)=>({data:name==='my_school_roles'?schoolRoles:name==='my_sas_identity'?identity:[],error:null}),auth:{mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:'aal1',nextLevel:'aal1'},error:null}),listFactors:async()=>({data:{all:[]},error:null})},getSession:async()=>({data:{session:{user}},error:null}),onAuthStateChange:()=>{}}};
+ const document={documentElement:{dataset:{}},getElementById:id=>id==='sas-admin-mfa'&&root.innerHTML.includes('id="sas-admin-mfa"')?mfaHost:id==='app'?root:id==='toast-root'?{appendChild:()=>{}}:id==='sas-visa-public-root'?visaRoot:id==='sas-live-module'?featureRoot:null,addEventListener:()=>{},querySelector:()=>null,activeElement:null,hidden:false};
+ const window={NV_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'public'},supabase:{createClient:()=>api},addEventListener:(key,callback)=>windowListeners[key]=callback,matchMedia:()=>({matches:false}),scrollTo:()=>{},scrollY:0};
  const sandbox={window,document,location:{search:'',hash:'',href:'https://example.test/',origin:'https://example.test',pathname:'/'},URL,URLSearchParams,Intl,Date:clock,console,setInterval:f=>intervals.push(f),setTimeout:()=>{},navigator:{},history:{replaceState:()=>{}}};
  window.location=sandbox.location;
+ window.SAS_ADMIN_MFA={mount:({mode,host,isCurrent})=>{mfaMounts.push({mode,hostValid:host===mfaHost,current:isCurrent()});return ()=>{};}};
  window.SAS_CARD_SHOP={show:async()=>{}};
  if(stubPublicVisa)window.SAS_PUBLIC_VISA={form:()=>'<form id="guest-visa-form"></form>',showPublic:()=>{},showVerification:()=>{},showPaidRedirect:()=>{}};
  vm.runInNewContext(read('features.js'),sandbox);
  vm.runInNewContext(read('app.js'),sandbox);
  await new Promise(resolve=>setImmediate(resolve));
- return {root,listeners,windowListeners,visaRoot,featureRoot,intervals,document,sandbox,async click(id){listeners.click({preventDefault(){},target:{closest:()=>({dataset:{nav:id}})}});await new Promise(resolve=>setImmediate(resolve));}};
+ return {root,mfaMounts,listeners,windowListeners,visaRoot,featureRoot,intervals,document,sandbox,async click(id){listeners.click({preventDefault(){},target:{closest:()=>({dataset:{nav:id}})}});await new Promise(resolve=>setImmediate(resolve));}};
 }
 test('dashboard and portal have usable role-aware navigation without exposing profile names',async()=>{
  for(const role of ['member','cashier','admin']){
@@ -146,6 +148,7 @@ test('pupil and staff display server-selected identifiers without technical alia
  const admin=await launch('admin','verwaltung@example.test');
  await admin.click('settings');
  assert.match(admin.root.innerHTML,/<strong>Konto<\/strong><p>Verwaltung<\/p>/);
+ assert.deepEqual(admin.mfaMounts,[{mode:'enroll',hostValid:true,current:true}]);
 });
 test('paused ViSA is hidden from login, administration and direct hash routes',async()=>{
  const admin=await launch('admin','verwaltung@example.test',true);

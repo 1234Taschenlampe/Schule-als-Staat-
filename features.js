@@ -343,7 +343,9 @@ async function loadPersonalQr(screen,context){
 }
 async function refresh(){
  const at=++stamp,screen=target,page=current,context=ctx;
- screen.innerHTML='<div class="sas-loading" role="status">Daten werden geladen …</div>';
+ screen.innerHTML=page==="idcard"
+        ? '<div class="sas-loading sas-idcard-loading" role="status">Ausweis wird geladen …</div>'
+        : '<div class="sas-loading" role="status">Daten werden geladen …</div>';
  try{
   let designUnavailable=false;
   const result=await readPage(page,context).catch(error=>{

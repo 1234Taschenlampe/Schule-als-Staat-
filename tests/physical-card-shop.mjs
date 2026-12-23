@@ -31,7 +31,9 @@ test("QR is a genuine generated payload with quiet zone and independent digital 
  assert.match(js,/new QRCode/);
  assert.match(js,/q\._oQRCode\.modules/);
  assert.match(js,/getMatrix\(info\.qr_code\)/);
- assert.match(js,/qr_code:number\|\|record\.qr_code/);
+ assert.ok(js.includes('if(typeof number!=="string"||!/^[0-9]{5}$/.test(number)||record.login_id!==number)throw Error('));
+ assert.match(js,/info=\{\.\.\.record,sas_number:number,qr_code:number\};qr=getMatrix\(info\.qr_code\)/);
+ assert.doesNotMatch(js,/qr_code:number\|\|record\.qr_code/);
  assert.match(js,/text\(info\.sas_number\|\|info\.login_id/);
  assert.match(js,/x\+\(i\+4\)\*2/);
  assert.match(js,/reader\.scanFile/);
@@ -54,14 +56,16 @@ test("existing static and print QR codes are both recognized by secure school RP
 });
 test("admin without student roster membership sees private production order management",async()=>{
  const actions={};
- const host={innerHTML:"",textContent:"",dataset:{},querySelector:()=>null,
+ const host={innerHTML:"",textContent:"",isConnected:true,dataset:{},querySelector:()=>null,
   addEventListener:(k,f)=>{actions[k]=f}};
- const api={rpc:async(name)=>({data:name==="admin_printed_card_orders_ids"?[]:null,error:null})};
+ const calls=[]; const api={rpc:async(name)=>{calls.push(name);return {data:name==="admin_printed_card_orders_ids"?[]:null,error:null}}};
  const sandbox={window:{},document:{},console};
  vm.runInNewContext(js,sandbox,{filename:"physical-card-shop.js"});
  await sandbox.window.SAS_CARD_SHOP.show({target:host,api,user:{id:"admin-example"},profile:{role:"admin"},page:"cardorders"});
  assert.match(host.innerHTML,/Druckaufträge · Administration/);
  assert.match(host.innerHTML,/Bürgerkennung/);
+ assert.match(host.innerHTML,/placeholder="01234" maxlength="5" inputmode="numeric" pattern="\[0-9\]\{5\}"/);
+ assert.deepEqual(calls,["admin_printed_card_orders_ids"]);
  assert.match(host.innerHTML,/Noch keine Vormerkungen/);
  assert.doesNotMatch(host.innerHTML,/undefined|SAS-ID:[a-f0-9]/);
  assert.equal(typeof actions.click,"function");

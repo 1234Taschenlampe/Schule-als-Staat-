@@ -1,8 +1,6 @@
 name: Redirect former GitHub Pages site to Cloudflare
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
